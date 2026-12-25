@@ -1,5 +1,35 @@
 # ROMP project status
 
+## P0.3 • LLVM 19 OMPT event decoding • 2026-12-25
+
+**[Design approved](DECISIONS.md#2026-12-25--separate-openmp-event-decoding-from-analysis). Implementation has not started.** Branch `fix/llvm19-ompt-callbacks` starts at fetched `origin/develop` and HEAD `33da587b9b7271fc52ba6ae29237c2fea354227d`. Leave the superseded registration and inquiry attempt in stash `154c251`. This handoff changes documentation only.
+
+**Next action** — present the Phase 1 plan and obtain explicit maintainer authorization before coding. Start with ROMP-owned types and the compile-time consumer interface under `RompLib/OpenMP/`. Then address registration and capabilities, execution context and lifetimes, semantic decoding, the diagnostic consumer and integration validation in that order. Diagnostic mode selection and output format remain open.
+
+**Validation plan** — track all 37 distinct callback IDs in LLVM 19's `FOREACH_OMPT_EVENT` (25 host, 4 device, 4 target and 4 target EMI). Distinguish registration, synthetic tests and observed runtime events in the coverage matrix. Exercise unknown kinds, malformed payloads and unavailable inquiries. Check real fixtures for identities, scheduling, lifetimes, guaranteed endpoint pairs, payloads and inquiry consistency. Include both smoke modes and the [independent diagnostic](../README.md#standalone-ompt-diagnostic). Record device coverage gaps explicitly.
+
+### Legacy baseline at 33da587
+
+On the same Debian 13.8 x86-64 VM with the unpatched LLVM 19.1.7 and library dependencies recorded below, the Release build and export/dependency check **passed**. With the existing detector loaded as the OMPT tool, both uninstrumented smoke cases **failed** before printing `ROMP_SMOKE_COMPLETED`. Both aborted (exit 134) at [Callbacks.cpp:201](../RompLib/src/Callbacks.cpp#L201) on synchronization kind 9 (`ompt_sync_region_barrier_implicit_parallel`). Local logs are in `build/callback-baseline.2bxCneLv/` (`cmake.log`, `build.log`, `disjoint.log`, `shared.log`).
+
+To reproduce the baseline from the checkout root, run the following commands.
+
+```sh
+mkdir -p build
+run=$(mktemp -d "$PWD/build/callback-baseline.XXXXXXXX")
+cmake -S . -B "$run" -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_CXX_STANDARD=17 \
+  -DCMAKE_BUILD_TYPE=Release -DROMP_BUILD_INSTRUMENT_CLIENT=OFF
+cmake --build "$run" --target romp -j4
+bash script/check-library.sh "$run/RompLib/libromp.so"
+clang-19 -std=c11 -O0 -g -Wall -Wextra -Werror -fopenmp=libomp tests/romp-smoke.c -o "$run/smoke"
+for mode in disjoint shared; do
+  env -i PATH=/usr/bin:/bin OMP_NUM_THREADS=2 OMP_DYNAMIC=FALSE OMP_TOOL=enabled \
+    OMP_TOOL_LIBRARIES="$run/RompLib/libromp.so" timeout 15s "$run/smoke" "$mode"
+done
+```
+
+**Blocked** — instrumented race verdicts require Dyninst, which is absent. **Not run** — new decoder tests and benchmarks await implementation. The earlier standalone diagnostic below exercises a separate tool.
+
 ## P0.2.1 • Diagnostic validation • 2026-12-25
 
 **All five [diagnostic checks](OMPT.md#diagnostic-validation) passed** on `fix/ompt-diagnostic-validation` based on `develop` at `dcf105d72cab70e17beea45b1f6abc335f6f3f74`. The driver verifies direct includes during the actual tool and fixture builds. The analyzer checks registration names and results, explicit task completions, dispatch ownership, and sections and single callbacks. The collector, fixtures, instrumentation client and detector are unchanged.
@@ -7,8 +37,6 @@
 - Ran `bash script/check-ompt.sh` on the Debian 13 VM with the unpatched LLVM 19.1.7 packages, compile flags, eight cases and five trials at two and four threads recorded below. All 80 processes and 7,310 paired probes passed. Verified both packaged headers, the loaded runtime and source hashes in `~/.cache/romp/ompt.OZXFngnp`. All 15 callbacks registered with result 5. All 110 explicit task IDs matched their completions. Reanalysis of the original 80 P0.1–P0.2 traces passed.
 - Before the fixes the regression suite exposed all five gaps. With Python 3.13.5, `python3 tests/ompt/test_validation.py -v` passed all eight tests. The suite rejected 25 corrupted trace variants, two alternate headers and a forwarding wrapper. It accepted all 80 shuffled traces and both conditional registration controls.
 - Both uninstrumented smoke modes completed with the C flags below, two threads, dynamic teams off and `OMP_TOOL=disabled`. Full instrumentation remains deferred pending Dyninst and detector callback adaptation. No race verdicts or performance measurements were attempted for this diagnostic-only change.
-
-**Next proposed work** — adapt ROMP callback registration and inquiry guards to public OMPT in focused changes. Keep detector algorithms fixed.
 
 ## Detector library • 2026-12-25
 
