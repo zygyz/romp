@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.4.0)
+cmake_minimum_required (VERSION 3.20)
 project (ROMP-v2)
 
 set(CMAKE_SKIP_BUILD_RPATH FALSE)
@@ -10,5 +10,8 @@ IF("${isSystemDir}" STREQUAL "-1")
   set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib")
 ENDIF()
 
-add_subdirectory (InstrumentClient)
+option(ROMP_BUILD_INSTRUMENT_CLIENT "Build the Dyninst instrumentation client" ON)
+if(ROMP_BUILD_INSTRUMENT_CLIENT)
+  add_subdirectory(InstrumentClient)
+endif()
 add_subdirectory (RompLib)

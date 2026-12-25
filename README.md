@@ -31,6 +31,19 @@ bash script/check-ompt.sh
 
 The diagnostic needs Bash, standard Linux tools and Python 3. It builds without ROMP, Dyninst, TBB, Boost, glog or gflags. It exercises the runtime and produces no detector verdict. The script prints the log directory. See the [trace guide and compatibility matrix](docs/OMPT.md) for how to interpret the results.
 
+### Build the detector library without Dyninst
+
+On Debian 13, use CMake 3.20+, `clang-19`, `libomp-19-dev` and `libgoogle-glog-dev`. From the repository root, configure a separate build directory for the library and run the optional binary check.
+
+```bash
+cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++-19 -DCMAKE_BUILD_TYPE=Release \
+  -DROMP_BUILD_INSTRUMENT_CLIENT=OFF
+cmake --build build --target romp -j4
+bash script/check-library.sh build/RompLib/libromp.so
+```
+
+The output is `build/RompLib/libromp.so`. The check uses `nm` and `ldd -r` to verify the two C entry points and check for unresolved symbols, missing libraries and Dyninst dependencies. The client remains enabled by default for full builds. Disabling it skips all Dyninst discovery. Instrumented race verdicts require the integration check below.
+
 ### Full detector integration (pending migration)
 
 The existing native check requires CMake 3.20+, C++17, LLVM OpenMP, development packages for Boost, glog, gflags and TBB, and a selected Dyninst release with parallel parsing disabled. See [architecture](docs/ARCHITECTURE.md). Once the detector supports this runtime, set `DYNINST_PREFIX` to the release installation and run the integration check. It creates a fresh directory under `~/.cache/romp` or `ROMP_CHECK_ROOT`.
@@ -186,11 +199,7 @@ InstrumentMain --program=./test
 ```
 * this would generate an instrumented binary: `test.inst`
 3. check data races for a program 
-* ~~(optional) turn on line info report.~~ (Note: Line information requires additional customized patch for dyninst to write additional relocated linemap information. We temporarily disable this feature) 
-```
-export ROMP_REPORT_LINE=on
-```
-~~when enabled, this would print all data races found with line information~~
+* The historical `ROMP_REPORT_LINE` option has been removed.
 * ~~(optional) turn on on-the-fly data race report
 ```
 export ROMP_REPORT=on

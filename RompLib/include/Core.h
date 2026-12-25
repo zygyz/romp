@@ -1,7 +1,7 @@
 #pragma once 
 #include "AccessControl.h"
 #include "AccessHistory.h"
-#include "CoreUtil.h"
+#include "DataSharing.h"
 #include "LockSet.h"
 #include "RecordManagement.h"
 #include "TaskData.h"

@@ -4,10 +4,8 @@
 #include <omp-tools.h>
 #include <stdlib.h>
 #include <string>
-#include <Symtab.h>
 
 #include "Callbacks.h"
-#include "CoreUtil.h"
 #include "mcs-lock.h"
 #include "TaskInfoQuery.h"
 
@@ -20,14 +18,11 @@ extern PerformanceCounters gPerformanceCounters;
 
 bool gDataRaceFound = false;
 bool gOmptInitialized = false; 
-bool gReportLineInfo = false;
 bool gReportAtRuntime = false;
 bool gUseWordLevelCheck = false;
-Dyninst::SymtabAPI::Symtab* gSymtabHandle = nullptr;
 
 mcs_lock_t gDataRaceLock;
 std::atomic_int gNumDataRace = 0;
-std::vector<DataRaceInfo> gDataRaceRecords;
 
 ompt_get_task_info_t omptGetTaskInfo;
 ompt_get_parallel_info_t omptGetParallelInfo;
@@ -49,10 +44,6 @@ int omptInitialize(ompt_function_lookup_t lookup,
                    int initialDeviceNum,
                    ompt_data_t* toolData) {
   LOG(INFO) << "start initializing ompt";
-  auto report_line_flag = getenv("ROMP_REPORT_LINE");
-  if (report_line_flag != nullptr && std::string(report_line_flag) == "on") {
-    gReportLineInfo = true;
-  }
   auto report_flag = getenv("ROMP_REPORT");
   if (report_flag != nullptr && std::string(report_flag) == "on") {
     gReportAtRuntime = true;
@@ -94,11 +85,6 @@ void omptFinalize(ompt_data_t* toolData) {
   LOG(INFO) << "finalizing ompt";
   if (gDataRaceFound) {
     LOG(INFO) << "data race found:";
-    if (gReportLineInfo) {
-      for (const auto& info : gDataRaceRecords) {
-        reportDataRaceWithLineInfo(info, gSymtabHandle);
-      } 
-    }
   } else {
     LOG(INFO) << "data race not found";
   }

@@ -91,8 +91,6 @@ The main event handlers are in [Callbacks.cpp](../RompLib/src/Callbacks.cpp). Ri
 
 ## Can the detector library build without Dyninst?
 
-**Feasible by inspection, blocked in the current build.** The [root CMake file](../CMakeLists.txt) always configures the Dyninst client. [RompLib/CMakeLists.txt](../RompLib/CMakeLists.txt) also requires Symtab headers and links SymtabAPI even with line reporting disabled. Selecting the `romp` target alone cannot remove those configure-time dependencies.
+**Yes.** The [library-only build](../README.md#build-the-detector-library-without-dyninst) skips `InstrumentClient` at configure time. [RompLib](../RompLib/CMakeLists.txt) no longer includes Symtab headers or links SymtabAPI. The [library check](../script/check-library.sh) verifies both entry points and inspects the loaded dependencies. See the [VM results](PROJECT_STATUS.md).
 
-Make the client optional and put source mapping behind a separate build option. Move the Symtab declarations, handle and implementation out of [CoreUtil.h](../RompLib/include/CoreUtil.h), [Initialize.h](../RompLib/include/Initialize.h) and [CoreUtil.cpp](../RompLib/src/CoreUtil.cpp) into an optional translation unit. Exclude it from the unconditional source glob. The handle currently starts null with no assignment found, and the finalization record vector has no evident producer. Keep line reporting disabled until that path is validated. Verify remaining include searches independently, particularly Boost, TBB and gflags, which appear in library CMake without direct library includes. glog is used throughout.
-
-A future library-only check should verify exported `checkAccess` and `ompt_start_tool` symbols and absence of Dyninst dependencies with `ldd`. Binary rewriting still requires Dyninst. Defer chunk-to-label mapping, section identity, barrier ordering, dependence graph completeness, private-storage policy and race accuracy to dedicated correctness work.
+Binary rewriting still requires Dyninst. The build check leaves callback compatibility, chunk-to-label mapping, section identity, barrier ordering, dependence graph completeness, private-storage policy and race accuracy open.

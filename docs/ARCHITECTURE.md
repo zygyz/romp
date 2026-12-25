@@ -14,7 +14,9 @@ ROMP dynamically detects data races in OpenMP programs on Linux x86-64. CMake bu
 
 See [AGENTS.md](../AGENTS.md) for build commands and [project status](PROJECT_STATUS.md) for verification results.
 
-The native Linux build uses CMake 3.20+, C++17, Boost, glog, gflags, TBB, Dyninst and OMPT-enabled LLVM OpenMP. For instrumentation, set `DYNINSTAPI_RT_LIB` to Dyninst's runtime library and `ROMP_PATH` to the built `libromp.so`.
+The [library-only build](../README.md#build-the-detector-library-without-dyninst) uses CMake 3.20+, C++17, glog and the public OMPT header. On Debian, glog also brings in gflags. The application supplies the LLVM OpenMP runtime. The library receives memory events through the six-argument C function `checkAccess` and registers callbacks through `ompt_start_tool`. It has no source-line resolver.
+
+The default build also configures `InstrumentMain`, which requires Dyninst, Boost, TBB, gflags and glog. For instrumentation, set `DYNINSTAPI_RT_LIB` to Dyninst's runtime library and `ROMP_PATH` to the built `libromp.so`.
 
 ### Official runtime migration
 
