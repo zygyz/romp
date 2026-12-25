@@ -1,40 +1,28 @@
 # ROMP project status
 
-## VM handoff • 2026-12-25
+## P0.1–P0.2 • 2026-12-25
 
-**Next step** — install the [native dependencies](ARCHITECTURE.md) and reproduce the Dyninst 12.0.0 baseline with the patched `romp-mod` runtime. Follow the [native build guide](../README.md#native-development-on-the-linux-vm). Keep the compiler, runtime and inputs fixed for the separate Dyninst 13.0.0 trial.
+**Official LLVM 19 diagnostic passed. ROMP integration is pending.** The [migration decision](DECISIONS.md) supersedes the patched baseline plan. See the [compatibility matrix and measurements](OMPT.md) and [VM run instructions](../README.md#standalone-ompt-diagnostic).
 
-### Modernization bootstrap
+**Next proposed task** — close the [five diagnostic validation gaps](OMPT.md#open-validation-gaps) in a follow-up. The next detector task is a library-only CMake build with the Dyninst client and source-line reporting disabled. Verify exported symbols and dependencies before adapting OMPT callbacks. Keep detector rules and the instrumentation ABI fixed.
 
-- The VM checkout at `$HOME/romp` is on `feature/modernization-bootstrap`. The new `develop` branch starts at the original `master` revision `4ea4ad5b241bdc1e7ee09337e991449c2483f82c`.
-- The bootstrap adds project guides, a native build and test driver, and a two-thread smoke fixture. It updates the README and copyright year. Detector code and MIT license terms are unchanged.
-- Debian 13.8, Linux 6.12.122+deb13-cloud-amd64, x86-64, four Intel Xeon Platinum 8581C vCPUs, 39 GiB free on the checkout filesystem. GCC and G++ 14.2.0, CMake 3.31.6.
-- The reference Dyninst and OpenMP prefixes are absent. Clang, Dyninst, LLVM OpenMP and development packages for Boost, glog, gflags and TBB were not found in the VM dependency check.
+### Reproduction record
 
-### Checks on the VM
+- Branch `feature/upstream-llvm-ompt` from fetched `develop` at `eedb65a2f297d5a3318096874ab3eaa56991c2be`. Original VM logs and SHA-256 hashes of the submitted diagnostic sources are in `~/.cache/romp/ompt.1szrLDpR`.
+- Google Compute Engine, Debian 13.8, Linux 6.12.122+deb13-cloud-amd64, x86-64, four Intel Xeon Platinum 8581C vCPUs, 39 GiB free. GCC/G++ 14.2.0 and CMake 3.31.6 available.
+- `libllvm19` was installed. Clang and LLVM OpenMP were missing. Simulated `apt-get -s --no-install-recommends install clang-19 libomp-19-dev` and installed the approved set. APT reported 25.2 MB download, 169 MB additional disk, ten new packages, no conflicts, upgrades or removals, six left unchanged. Dependencies added were `libclang-common-19-dev`, `libclang-cpp19`, `libclang1-19`, `libgc1`, `libobjc-14-dev`, `libobjc4`, `libomp5-19` and `llvm-19-linker-tools`.
+- Debian `clang-19`, `libomp-19-dev` and `libomp5-19` are `1:19.1.7-3+b1` with no local patches. `/usr/bin/clang-19` and `/usr/bin/clang++-19` select LLVM 19.1.7 under `/usr/lib/llvm-19/bin`. Clang's include trace selected `omp.h` and `omp-tools.h` from `/usr/lib/llvm-19/lib/clang/19/include`. The linker file `/usr/lib/llvm-19/lib/libomp.so` and the loaded `/lib/x86_64-linux-gnu/libomp.so.5` resolve to `/usr/lib/llvm-19/lib/libomp.so.5`. No other OpenMP runtime appeared in `ldd`. Clang defined `_OPENMP=202011`. The runtime passed `201611` and `LLVM OMP version: 5.0.20140926` to tool startup.
+- `bash script/check-ompt.sh` built the tool with Clang++ 19 `-std=c++17 -O2 -shared -fPIC` and the fixture with Clang 19 `-std=c11 -O0 -fopenmp=libomp`, both with `-g -Wall -Wextra -Werror`. Five trials each at `OMP_NUM_THREADS=2` and `4`, `OMP_DYNAMIC=FALSE`, `OMP_MAX_ACTIVE_LEVELS=2`, `OMP_TOOL=enabled` and `OMP_TOOL_LIBRARIES` pointing to the diagnostic. Eight cases per trial covered static, dynamic 1 and 4, guided, auto, constructs, tasks and repeated nesting.
 
-- `bash -n script/check-native.sh` and `git diff HEAD --check` passed.
-- Built `tests/romp-smoke.c` with `gcc -O0 -g -Wall -Wextra -Werror -fopenmp`. With `OMP_NUM_THREADS=2 OMP_DYNAMIC=FALSE`, both `shared` and `disjoint` printed their completion markers. Invalid input returned 2 and `OMP_THREAD_LIMIT=1` returned 3 as expected. These runs used GCC OpenMP without instrumentation.
-- The native driver stopped at the missing `$HOME/opt/dyninst-12.0.0` prefix before configuring CMake. No detector verdicts or performance measurements are available on this VM. The previous environment reported a race only for shared writes with Dyninst 12.0.0.
+### Results and limits
 
-## Known issues
+- Submission review reproduced five gaps. The driver can miss a shadowed C++ header. The analyzer can accept unsuccessful registrations, missing task completions, invalid dispatch owners, and missing sections or single callbacks. The reviewed code remains unchanged. Independent checks verified the callback data on the original traces and two further 80-process runs. One rerun used `-H` on the actual C++ and C compilations to verify the selected headers. See [open validation gaps](OMPT.md#open-validation-gaps).
 
-- `.github/workflows/ccpp.yml` does not run on PRs targeting `develop` and references missing `tests/simple-omp.cpp` and `tests/ci/ci-tests.sh`. `env_setup.sh` pins site-specific modules.
-- A missing comma after `qs` breaks `script/benchmark_config.py`. `script/test-harness.sh` expects external DataRaceBench files. The checkout includes OmpSCR and the smoke fixture.
-- `RompLib/src/Callbacks.cpp` aborts on `ompt_work_workshare` and `ompt_work_distribute`.
+- **80/80 processes passed.** All 15 callback registrations returned 5. No inconsistency appeared in 7,310 paired synchronous probes, including nested and serialized regions. Asynchronous sampling was outside scope. No task or parallel query returned 1. Task memory returned 0 even for a nonempty final block.
+- All 14 ROMP callback declarations matched LLVM 19 typedefs in a separate compile-only check. The detector has incompatible loop, chunk and barrier handling, plus null and ownership risks. The analyzer accepted shuffled rows and rejected altered task IDs, missing chunks and reported overflow. Shell syntax, source hashes and diff whitespace checked.
+- Both uninstrumented `tests/romp-smoke.c` modes printed completion markers with Clang 19, the same C flags, two threads, dynamic teams off and the tool disabled. Dyninst and TBB remain absent. Full build, instrumented smoke verdicts and performance measurements are deferred. The previous research environment reported a race only for shared writes with Dyninst 12.0.0.
 
-## Open questions
+### Other outstanding work
 
-- `TaskDependenceGraph::addDependence` stores only the first task per variable. Does it miss edges for three siblings with `in`, `out`, then `in` on that variable?
-- Can concurrent checks race on the non-atomic `gDataRaceFound` flag?
-
-## Native baseline checklist
-
-- [ ] Record installed dependency versions, patches, compiler flags and installation prefixes.
-- [ ] Run `script/check-native.sh` with Dyninst 12.0.0 and `romp-mod`. Record the printed log directory and both two-thread verdicts below.
-- [ ] Repeat with Dyninst 13.0.0 in its own prefix. Verify the loaded libraries and compare both results before changing the default.
-
-| Case | Expected output | 12.0.0 | 13.0.0 |
-| --- | --- | --- | --- |
-| Shared writes without synchronization | `data race found:` | Pending | Pending |
-| Disjoint writes | `data race not found` | Pending | Pending |
+- Reevaluate dependence chains in `TaskDependenceGraph::addDependence` and concurrent access to `gDataRaceFound` after compatibility work.
+- The legacy CI workflow omits PRs to `develop` and references missing test files. `env_setup.sh` uses site-specific modules. The benchmark configuration has a missing comma after `qs`, and the harness expects external DataRaceBench files.

@@ -1,9 +1,9 @@
 # Proposed modernization roadmap
 
-Only phase 1 is active. Track results in [PROJECT_STATUS.md](PROJECT_STATUS.md). See [DECISIONS.md](DECISIONS.md) for scope and deferred packaging.
+Follow the [official LLVM decision](DECISIONS.md) and record evidence in [project status](PROJECT_STATUS.md). The former fork-first baseline sequence is superseded.
 
-1. **Establish a native baseline.** Build directly on the Google Cloud VM. Record the environment and commands, then verify both smoke cases from a clean checkout. Keep Dyninst 12.0.0 as the reference. Test 13.0.0 in a separate prefix after recording the reference result. Change the default only after comparing both smoke verdicts and a fixed DataRaceBench subset. Use the same checks for VM-based CI.
-2. **Test detection rules.** Pair racy and synchronized examples for locks, barriers, task dependences, `taskwait` and `taskgroup`. Measure false positives and negatives across thread counts on a pinned DataRaceBench subset.
-3. **Investigate correctness.** Test dependence chains and audit shared flags, task lifetimes and history pruning. Add a regression test for each confirmed defect.
-4. **Modernize the toolchain.** Isolate OMPT and Dyninst integration. Upgrade one dependency at a time. Compare callbacks and verdicts against the baseline before replacing `romp-mod`.
-5. **Measure overhead.** Repair benchmark scripts. Compare native and instrumented OmpSCR runs across revisions with fixed inputs and thread counts. Track elapsed time, peak memory and detection accuracy.
+1. **P0.1 — Establish the official environment.** Confirm Debian 13 LLVM 19 packages, header selection and runtime resolution on the Google Cloud VM.
+2. **P0.2 — Characterize public OMPT.** Run an independent tool with repeated two- and four-thread fixtures. Map registrations, events, payloads, lifetimes and synchronous query results to ROMP's assumptions. Separate observed behavior from untested features.
+3. **Proposed next — Isolate and adapt the runtime.** Separate the detector library from instrumentation and optional source-line reporting. Validate a library-only build. Adapt callback handling and inquiry guards in focused changes with regression fixtures. Preserve the instrumentation ABI and detector rules. Evaluate released Dyninst separately with parallel parsing disabled. Verify both instrumented smoke verdicts before claiming end-to-end compatibility.
+4. **Reevaluate correctness.** Pair racy and synchronized examples for worksharing, locks, barriers, task dependences, taskwait and taskgroup. Audit dependence chains, shared flags, lifetimes and pruning. Measure false positives and negatives on a pinned DataRaceBench subset across thread counts.
+5. **Measure overhead.** Repair benchmark scripts. Compare native and instrumented OmpSCR runs with fixed inputs, tracking elapsed time, peak memory and accuracy. Revisit packaging after native validation.

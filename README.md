@@ -18,44 +18,32 @@ git status --short --branch
 df -h "$HOME"
 ```
 
-The native check requires CMake 3.20+, a C++17 compiler, Clang with LLVM OpenMP, the development packages for Boost, glog, gflags and TBB, and one selected Dyninst installation. See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the reference versions and the reason to keep the patched OpenMP runtime during migration. Inspect disk space before downloading large sources. The historical module setup below contains site-specific paths.
+### Standalone OMPT diagnostic
 
-After installing dependencies, adjust the prefixes to the actual installations. Each check creates a fresh directory under `~/.cache/romp`. Set `ROMP_CHECK_ROOT` to place these runs on another filesystem. Save the printed directory and compare the logs between versions.
+ROMP is migrating to official LLVM OpenMP and public OMPT. The first target is Debian 13's `clang-19` and `libomp-19-dev`. The historical LLVM and Dyninst forks are retained for research provenance only. See [decisions](docs/DECISIONS.md) and [VM results](docs/PROJECT_STATUS.md) for the scope and limitations.
+
+Check package changes before installation. With both packages available, run the independent diagnostic from the checkout root.
 
 ```bash
-export OPENMP_PREFIX="$HOME/opt/romp-mod"
-export DYNINST_PREFIX="$HOME/opt/dyninst-12.0.0"
-# If needed, set ROMP_CLANG to a matching compiler such as clang-14.
-# For nonstandard header locations, set ROMP_OMP_INCLUDE to the directory with both OpenMP headers.
-bash script/check-native.sh "$DYNINST_PREFIX" "$OPENMP_PREFIX"
+apt-get -s --no-install-recommends install clang-19 libomp-19-dev
+bash script/check-ompt.sh
+```
+
+The diagnostic needs Bash, standard Linux tools and Python 3. It builds without ROMP, Dyninst, TBB, Boost, glog or gflags. It exercises the runtime and produces no detector verdict. The script prints the log directory. See the [trace guide and compatibility matrix](docs/OMPT.md) for how to interpret the results.
+
+### Full detector integration (pending migration)
+
+The existing native check requires CMake 3.20+, C++17, LLVM OpenMP, development packages for Boost, glog, gflags and TBB, and a selected Dyninst release with parallel parsing disabled. See [architecture](docs/ARCHITECTURE.md). Once the detector supports this runtime, set `DYNINST_PREFIX` to the release installation and run the integration check. It creates a fresh directory under `~/.cache/romp` or `ROMP_CHECK_ROOT`.
+
+```bash
+ROMP_CLANG=clang-19 bash script/check-native.sh "$DYNINST_PREFIX" /usr/lib/llvm-19
 ```
 
 The check builds ROMP, verifies library paths, rewrites a two-thread program and runs two separate processes. Shared writes should produce `data race found:`. Disjoint writes should produce `data race not found`. A missing, repeated or contradictory verdict, a failed process, a missing completion marker or a timeout fails the check. It does not validate dispatch events or establish benchmark accuracy.
 
-### Compare Dyninst versions
+## Historical research environment
 
-Keep the 12.0.0 installation intact. Test [13.0.0](https://github.com/dyninst/dyninst/releases/tag/v13.0.0) in a separate prefix. The release defaults to [parallel parsing](https://github.com/dyninst/dyninst/blob/v13.0.0/cmake/DyninstOptions.cmake). Turn it off for ROMP. The following optional commands build the candidate from the pinned release after you have installed its dependencies and verified available disk space. Use a fresh build directory.
-
-```bash
-(
-  set -eu
-  : "${OPENMP_PREFIX:?Set OPENMP_PREFIX to the reference runtime first}"
-  work=$(mktemp -d "$HOME/dyninst13.XXXXXXXX")
-  echo "Source and build directory: $work"
-  prefix="$HOME/opt/dyninst-13.0.0"
-  if [ -e "$prefix" ]; then echo "Use a fresh prefix for this trial" >&2; exit 1; fi
-  git clone --depth 1 --branch v13.0.0 https://github.com/dyninst/dyninst.git "$work/src"
-  test "$(git -C "$work/src" rev-parse HEAD)" = 268b6300b59d507317b6c342ae9588eb6fedf2ac
-  cmake -S "$work/src" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX="$prefix" -DUSE_OpenMP=OFF
-  grep -Fx 'USE_OpenMP:BOOL=OFF' "$work/build/CMakeCache.txt"
-  cmake --build "$work/build" --parallel 2
-  cmake --install "$work/build"
-  bash script/check-native.sh "$prefix" "$OPENMP_PREFIX"
-)
-```
-
-Record both builds and compare the per-case verdicts on a fixed DataRaceBench subset before promoting the candidate. Keep the compiler, runtime and inputs unchanged. If 12.0.0 cannot be reproduced, report the candidate as an independent trial.
+The procedures below document earlier experiments, including site-specific modules, source builds and optional patched line mapping. They are superseded by the native migration plan above.
 
 ### Historical Spack setup
 

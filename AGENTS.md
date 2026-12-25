@@ -40,7 +40,9 @@ Keep `AGENTS.md` and `README.md` at the repository root. Maintain the project gu
 
 ## Native build and tests on the VM
 
-Confirm Linux x86-64 and the dependencies in `docs/ARCHITECTURE.md`. Run CMake from the VM checkout root. The legacy `install.sh` deletes `build/` and `install/`.
+Use official LLVM releases and public OMPT. Start with Debian 13's `clang-19` and `libomp-19-dev`. The historical LLVM and Dyninst forks are for provenance only. Keep runtime compatibility work separate from algorithm changes. Run the independent [OMPT diagnostic](README.md#standalone-ompt-diagnostic) for runtime changes.
+
+For the full detector, confirm Linux x86-64 and the dependencies in `docs/ARCHITECTURE.md`. Run CMake from the VM checkout root. The legacy `install.sh` deletes `build/` and `install/`.
 
 ```sh
 cmake -S . -B build -DCMAKE_CXX_STANDARD=17
@@ -53,7 +55,7 @@ cmake --build build
 - Run relevant correctness tests before merging code changes and appropriate performance benchmarks when changes affect detector runtime performance. Document failed or skipped checks.
 - For documentation alone, verify paths and commands and review the diff.
 
-The README container instructions are historical. Defer Docker work until the VM results are ready to reproduce. Do not run Docker on the Mac.
+Defer Docker work until the VM results are ready to reproduce. Do not run Docker on the Mac.
 
 ## AI-assisted development and authorship
 
