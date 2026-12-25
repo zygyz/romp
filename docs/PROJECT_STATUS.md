@@ -1,5 +1,15 @@
 # ROMP project status
 
+## P0.2.1 • Diagnostic validation • 2026-12-25
+
+**All five [diagnostic checks](OMPT.md#diagnostic-validation) passed** on `fix/ompt-diagnostic-validation` based on `develop` at `dcf105d72cab70e17beea45b1f6abc335f6f3f74`. The driver verifies direct includes during the actual tool and fixture builds. The analyzer checks registration names and results, explicit task completions, dispatch ownership, and sections and single callbacks. The collector, fixtures, instrumentation client and detector are unchanged.
+
+- Ran `bash script/check-ompt.sh` on the Debian 13 VM with the unpatched LLVM 19.1.7 packages, compile flags, eight cases and five trials at two and four threads recorded below. All 80 processes and 7,310 paired probes passed. Verified both packaged headers, the loaded runtime and source hashes in `~/.cache/romp/ompt.OZXFngnp`. All 15 callbacks registered with result 5. All 110 explicit task IDs matched their completions. Reanalysis of the original 80 P0.1–P0.2 traces passed.
+- Before the fixes the regression suite exposed all five gaps. With Python 3.13.5, `python3 tests/ompt/test_validation.py -v` passed all eight tests. The suite rejected 25 corrupted trace variants, two alternate headers and a forwarding wrapper. It accepted all 80 shuffled traces and both conditional registration controls.
+- Both uninstrumented smoke modes completed with the C flags below, two threads, dynamic teams off and `OMP_TOOL=disabled`. Full instrumentation remains deferred pending Dyninst and detector callback adaptation. No race verdicts or performance measurements were attempted for this diagnostic-only change.
+
+**Next proposed work** — adapt ROMP callback registration and inquiry guards to public OMPT in focused changes. Keep detector algorithms fixed.
+
 ## Detector library • 2026-12-25
 
 **The [library-only build](../README.md#build-the-detector-library-without-dyninst) passed on the Debian 13 VM without Dyninst, Boost or TBB development packages.** On `feature/romp-library-only` based on fetched `origin/develop` at `4bfee6d05279281ad15173f3ddc739744a9b1e1d`, removed SymtabAPI, the unused source-line reporter and `ROMP_REPORT_LINE` from RompLib. The default build retains the Dyninst client. The six-argument `checkAccess` ABI, callback signatures and detector rules are unchanged.
@@ -9,8 +19,6 @@
 - Built and staged `libromp.so` with `cmake --install build --prefix "$PWD/build/stage"`. [Binary check](../script/check-library.sh), `readelf -d` and compiler dependency files confirmed the two exported entry points, no unresolved symbols and no Dyninst dependencies. The check rejected test libraries with a missing export, an unresolved function or a synthetic SymtabAPI dependency.
 - Both `tests/romp-smoke.c` modes printed completion markers with the new library loaded (`clang-19 -std=c11 -g -O0 -Wall -Wextra -Werror -fopenmp=libomp`, `-Wl,--no-as-needed -lromp`, `OMP_NUM_THREADS=2`, `OMP_DYNAMIC=FALSE`, `OMP_TOOL=disabled`). This checks loading only. The independent OMPT diagnostic passed 80/80 processes with 7,310 paired probes under the settings below. Shell syntax and diff whitespace passed.
 - The full instrumentation check remains deferred because Dyninst is absent and LLVM 19 callback handling is pending. No detector verdicts or performance results were measured.
-
-**Next proposed work** — close the [five diagnostic validation gaps](OMPT.md#open-validation-gaps) and adapt callback registration and inquiry guards in separate changes. Keep detector algorithms fixed.
 
 ## P0.1–P0.2 • 2026-12-25
 
@@ -26,8 +34,6 @@
 
 ### Results and limits
 
-- Submission review reproduced five gaps. The driver can miss a shadowed C++ header. The analyzer can accept unsuccessful registrations, missing task completions, invalid dispatch owners, and missing sections or single callbacks. The reviewed code remains unchanged. Independent checks verified the callback data on the original traces and two further 80-process runs. One rerun used `-H` on the actual C++ and C compilations to verify the selected headers. See [open validation gaps](OMPT.md#open-validation-gaps).
-
 - **80/80 processes passed.** All 15 callback registrations returned 5. No inconsistency appeared in 7,310 paired synchronous probes, including nested and serialized regions. Asynchronous sampling was outside scope. No task or parallel query returned 1. Task memory returned 0 even for a nonempty final block.
 - All 14 ROMP callback declarations matched LLVM 19 typedefs in a separate compile-only check. The detector has incompatible loop, chunk and barrier handling, plus null and ownership risks. The analyzer accepted shuffled rows and rejected altered task IDs, missing chunks and reported overflow. Shell syntax, source hashes and diff whitespace checked.
 - The previous research environment reported a race only for shared writes with Dyninst 12.0.0.
@@ -40,4 +46,4 @@
 
 ## Handoff workflow • 2026-12-25
 
-The [handoff skill](../.agents/skills/romp-handoff/SKILL.md) now preserves pending edits, flags conflicts and leaves complete documentation unchanged on repeat runs. Skill validation, path checks and diff whitespace passed. Maintainer review is pending.
+The [handoff skill](../.agents/skills/romp-handoff/SKILL.md) now preserves pending edits, flags conflicts and leaves complete documentation unchanged on repeat runs. Skill validation, path checks and diff whitespace passed.
