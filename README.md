@@ -31,6 +31,12 @@ bash script/check-ompt.sh
 
 The diagnostic needs Bash, standard Linux tools and Python 3. It builds without ROMP, Dyninst, TBB, Boost, glog or gflags. It exercises the runtime and produces no detector verdict. The script prints the log directory. See the [trace guide and compatibility matrix](docs/OMPT.md) for how to interpret the results.
 
+To test the diagnostic itself, run the regression suite. It creates a fresh set of 80 traces in a temporary directory, checks shuffled and deliberately corrupted copies, and tests both compilers with alternate headers. It leaves existing VM logs untouched.
+
+```bash
+python3 tests/ompt/test_validation.py -v
+```
+
 ### Build the detector library without Dyninst
 
 On Debian 13, use CMake 3.20+, `clang-19`, `libomp-19-dev` and `libgoogle-glog-dev`. From the repository root, configure a separate build directory for the library and run the optional binary check.

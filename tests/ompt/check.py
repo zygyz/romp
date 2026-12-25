@@ -12,6 +12,11 @@ Snapshot = namedtuple("Snapshot", """
     memory_rc address size_bytes
 """)
 QUERY = ("task_rc", "parent_rc", "parallel_rc", "outer_rc", "memory_rc")
+CALLBACKS = set("""
+    thread_begin thread_end parallel_begin parallel_end implicit_task task_create
+    task_schedule dependences task_dependence work dispatch sync_region reduction
+    mutex_acquired mutex_released
+""".split())
 LOOPS = {"static": 10, "dynamic1": 11, "dynamic4": 11, "guided": 12, "auto": None}
 
 
@@ -31,7 +36,9 @@ def load(path):
     for line in lines:
         tag, *fields = line.split()
         if tag == "support":
-            support[fields[0]] = int(fields[1])
+            name, result = fields
+            require(name not in support, f"duplicate registration for {name}")
+            support[name] = int(result)
         elif tag == "event":
             events[fields[0]].append(Event(*map(int, fields[1:])))
         elif tag == "sample":
@@ -46,13 +53,61 @@ def load(path):
         else:
             require(tag in {"runtime", "completed", "finalized"}, line)
 
-    require(len(support) == 15, "incomplete registration log")
+    unexpected = support.keys() - CALLBACKS
+    missing = CALLBACKS - support.keys()
+    require(not unexpected, f"unexpected callbacks {sorted(unexpected)}")
+    require(not missing, f"missing callbacks {sorted(missing)}")
+    for name, result in support.items():
+        require(result != 0, f"registration error for {name}")
+        require(result not in (1, 2), f"unsupported callback {name} (result {result})")
+        require(result in (3, 4, 5), f"invalid registration result {result} for {name}")
+        if result in (3, 4):
+            level = "sometimes" if result == 3 else "sometimes_paired"
+            print(path.stem, name, f"conditional support (ompt_set_{level})")
     counts = Counter({name: len(events[name]) for name in support})
     kinds = Counter((name, e.kind, e.endpoint) for name in events for e in events[name])
     print(path.stem, "callbacks", dict(counts))
     print(path.stem, "kind/endpoint", dict(sorted(kinds.items())))
     print(path.stem, "block 0 (site, bytes, address present)", dict(sorted(blocks.items())))
     return events, samples, counts, queries, support, kinds
+
+
+def check_chunks(case, dispatches, samples, owners):
+    # Each fixture probes once per iteration. Check totals per executing
+    # thread and task without assuming any order between dispatch callbacks.
+    site = "taskloop" if case == "tasks" else case
+    probes = Counter((thread, task) for label, thread, task, *_ in samples if label == site)
+    iterations = Counter()
+    cursor = 0
+    width = {"dynamic1": 1, "dynamic4": 4, "tasks": 4}.get(case)
+    for e in sorted(dispatches, key=lambda e: e.a):
+        require(e.task in owners and (e.thread, e.task) in probes, f"wrong chunk owner {e}")
+        require(e.kind == (4 if case == "tasks" else 3) and e.a == cursor and
+                e.b > 0 and (not width or e.b == width), f"chunk coverage {e}")
+        iterations[e.thread, e.task] += e.b
+        cursor += e.b
+    require(cursor == 32, "incomplete chunk coverage")
+    require(iterations == probes, "chunk owner totals differ from iteration probes")
+
+
+def check_constructs(events, samples, implicit_tasks):
+    executor = next(task for site, _, task, *_ in samples if site == "single")
+    require(executor in implicit_tasks, "single executor missing from implicit tasks")
+    # LLVM 19 reports sections (2) and single executor (3) or other (4)
+    # for each participant, including threads that ran no section body.
+    expected_work = Counter()
+    expected_dispatch = Counter()
+    for task, (thread, team) in implicit_tasks.items():
+        for endpoint in (1, 2):
+            expected_work[thread, team, task, 2, endpoint] += 1
+            expected_work[thread, team, task, 3 if task == executor else 4, endpoint] += 1
+        expected_dispatch[thread, team, task, 2] += 1
+    require(Counter((e.thread, e.team, e.task, e.kind, e.endpoint)
+                    for e in events["work"]) == expected_work,
+            "incomplete sections or single work scopes")
+    require(Counter((e.thread, e.team, e.task, e.kind)
+                    for e in events["dispatch"]) == expected_dispatch,
+            "section dispatch coverage")
 
 
 def check(path, events, samples, counts, kinds):
@@ -87,6 +142,12 @@ def check(path, events, samples, counts, kinds):
     sizes = {e.team: e.a for e in implicit}
     ranks = {e.task: e.b if e.team else 0 for e in implicit}
     parents = {e.task: creators.get(e.team, 0) for e in implicit}
+    # These fixtures create only explicit tasks. Each completes exactly once.
+    require(all(e.kind & 4 for e in events["task_create"]), "expected explicit task flag")
+    explicit = Counter(e.task for e in events["task_create"])
+    completed = Counter(e.task for e in events["task_schedule"] if e.kind == 1)
+    require(completed == explicit,
+            f"task completions missing {explicit - completed}, extra {completed - explicit}")
     # For these tied leaf tasks, level 1 is the suspended task on this
     # thread. The generating task can be on a different thread.
     scheduled = {e.a: e.task for e in events["task_schedule"] if e.kind == 7}
@@ -104,6 +165,12 @@ def check(path, events, samples, counts, kinds):
     for e in events["parallel_query"]:
         require(e.kind == 2 and e.a == teams[e.task] and e.b == sizes[e.a],
                 f"dependence callback team mismatch {e}")
+
+    implicit_tasks = {e.task: (e.thread, e.team) for e in implicit if e.kind & 2}
+    require(len(implicit_tasks) == len(implicit) - 1, "expected implicit task flags")
+    for e in events["dispatch"]:
+        require(e.has_parallel and e.team in creators and teams.get(e.task) == e.team,
+                f"invalid dispatch owner or team {e}")
 
     sites = Counter(row[0] for row in samples)
     require(sites["initial"] == sites["final"] == 1, "missing serial probes")
@@ -123,13 +190,8 @@ def check(path, events, samples, counts, kinds):
             require(any(e.kind & 0x08000000 for e in events["task_create"]),
                     "no undeferred task")
             require(all(kinds["sync_region", 5, ep] for ep in (1, 2)), "taskwait")
-        cursor = 0
-        width = {"dynamic1": 1, "dynamic4": 4, "tasks": 4}.get(case)
-        for e in sorted(events["dispatch"], key=lambda e: e.a):
-            require(e.kind == (4 if case == "tasks" else 3) and e.a == cursor and
-                    e.b > 0 and (not width or e.b == width), f"chunk coverage {e}")
-            cursor += e.b
-        require(cursor == 32, "incomplete chunk coverage")
+        owners = explicit if case == "tasks" else implicit_tasks
+        check_chunks(case, events["dispatch"], samples, owners)
     elif case == "nested":
         require(sites["before"] == sites["after"] == rounds and
                 sites["outer"] == rounds * threads and sites["restored_outer"] == rounds and
@@ -140,10 +202,11 @@ def check(path, events, samples, counts, kinds):
         require(sites["before_barrier"] == threads and
                 sites["single"] == sites["section_a"] == sites["section_b"] == 1,
                 "sections or single missing")
+        check_constructs(events, samples, implicit_tasks)
         require(all(kinds["sync_region", k, ep] for k in (3, 8, 9) for ep in (1, 2)),
                 "missing explicit or implicit barriers")
 
-    for name in ("work", "sync_region"):
+    for name in ("work", "sync_region", "reduction"):
         scopes = events[name]
         require(Counter((e.task, e.kind) for e in scopes if e.endpoint == 1) ==
                 Counter((e.task, e.kind) for e in scopes if e.endpoint == 2),

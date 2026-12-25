@@ -11,19 +11,19 @@ Run [the diagnostic](../README.md#standalone-ompt-diagnostic) from the VM checko
 - [fixture.c](../tests/ompt/fixture.c) calls the tool synchronously from application code. Each `sample` records site, callback thread/task IDs, OpenMP team size and rank, then two snapshots in [the analyzer's field order](../tests/ompt/check.py). ID zero means no assigned ID. Presence bits distinguish a null parallel pointer from a supplied word with value zero. Fields from unsuccessful inquiries are placeholders. A missing inquiry entry point is marked −1.
 - The analyzer checks process-local lifecycle pairs, scope counts, sorted chunk coverage and query consistency. The coverage checks describe these LLVM 19 fixtures, not portable requirements on every runtime. Compare IDs within a trace and counts across trials. Worker reuse, scheduling decisions and global event order may vary.
 
-## Open validation gaps
+## Diagnostic validation
 
-Review reproduced five gaps in the submitted diagnostic. A passing run alone cannot establish these properties.
+The driver and analyzer now enforce the five checks identified during [PR #27](https://github.com/zygyz/romp/pull/27). The registration results use public OMPT codes. The required callback set, tied task lifetimes, loop shapes and section counts reflect these Debian LLVM 19 fixtures. Reassess those expectations when changing runtimes or inputs.
 
-| Check | Reproduced gap | Independent verification for this submission |
-| --- | --- | --- |
-| Header resolution | The driver traces a separate C preprocessing step. An alternate `omp-tools.h` on `CPLUS_INCLUDE_PATH` went undetected. | Rebuilt with `-H` on the actual Clang++ tool and Clang fixture compilations in a clean environment. Both selected the Debian LLVM 19 headers. |
-| Registrations | The analyzer counts names. A failed mutex registration, a substituted name or a duplicate row can pass. | Checked the exact set of 15 names and one result of 5 per name per process. |
-| Task completion | Removing every completion still passes. | Compared the multisets of explicit creation and completion IDs. |
-| Dispatch ownership | Invalid task or team IDs can pass when chunk ranges are correct. | Matched chunks to implicit worksharing tasks or explicit taskloop tasks in the reported team. |
-| Sections and single | Removing all work and dispatch rows in the constructs case still passes. | Checked paired sections and single roles per participant, the executor against the single probe, and one section dispatch per participant. |
+| Check | What must hold |
+| --- | --- |
+| Header resolution | The actual Clang++ and Clang build commands run with `-H`. Their direct includes of `omp-tools.h` and `omp.h` must identify the files under `/usr/lib/llvm-19/lib/clang/19/include`. A wrapper that includes the packaged header indirectly fails. The run directory retains both compiler traces. |
+| Registrations | Require exactly one record for each of the 15 registered names. Reject errors (0), never (1), impossible (2) and unknown results. Report sometimes (3) and sometimes paired (4) as conditional, keeping event coverage and scope pairing checks active. Always (5) is unconditional. Mutex and reduction callbacks have registration coverage only in these fixtures. |
+| Explicit task completion | Compare the multiset of explicit task IDs at creation with the prior task IDs at `ompt_task_complete`. Every tied leaf task, including an undeferred task, must complete exactly once. |
+| Dispatch ownership | Require a known parallel region and a task belonging to it. Worksharing chunks belong to implicit tasks and taskloop chunks to explicit tasks. For each thread and task, the sum of dispatched iteration counts must equal the number of loop body probes. This checks totals, without assigning individual iterations to owners. |
+| Sections and single | Each participant must have paired sections and single work scopes. The sole executor must match the single body probe. All others take the non-executor role. Expect one section dispatch per participant, even when there are fewer bodies than threads. |
 
-The independent callback checks passed on the original 80 traces, a clean rerun and a separately compiled run with header tracing. These checks were performed outside the submitted driver and analyzer. Automating them remains follow-up work. The counts below refer to the original run.
+Run [the regression suite](../tests/ompt/test_validation.py) with `python3 tests/ompt/test_validation.py -v`. It exercises header shadowing and checks rejection of altered traces for the expected reason. Shuffled valid traces and conditional registrations are positive controls. See [project status](PROJECT_STATUS.md) for the latest checks. The measurements below refer to the original baseline run.
 
 ## Measured callbacks
 
