@@ -6,11 +6,13 @@ find_path(GLOG_PATH  "glog/logging.h")
 find_path(BOOST_PATH "boost/atomic.hpp")
 find_path(TBB_PATH "tbb/concurrent_hash_map.h")
 find_path(BPATCH_PATH "BPatch.h")
+find_path(SYMTAB_PATH "Symtab.h" HINTS ${BPATCH_PATH})
 include_directories(${DYNINST_INCLUDE_PATH}
                       ${GFLAGS_PATH}
                       ${BOOST_PATH}
                       ${GLOG_PATH}
                       ${TBB_PATH}
+                      ${SYMTAB_PATH}
                       ${BPATCH_PATH})
 find_library(COMMON common)
 find_library(DYNINST_LIB dyninstAPI)

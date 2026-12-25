@@ -49,13 +49,14 @@ git -C "$repo" rev-parse HEAD || echo 'Source revision unavailable'
 "$cc" --version
 cmake --version
 df -h "$run"
-unset LD_PRELOAD OMP_TOOL_LIBRARIES ROMP_REPORT ROMP_REPORT_LINE ROMP_WORD_LEVEL
+unset LD_PRELOAD OMP_TOOL_LIBRARIES ROMP_REPORT ROMP_WORD_LEVEL
 export LD_LIBRARY_PATH="$(dirname "$dynapi"):$(dirname "$dynrt"):$(dirname "$libomp")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 cmake -S "$repo" -B "$run/build" -DCMAKE_CXX_STANDARD=17 -DCMAKE_BUILD_TYPE=Release \
+  -DROMP_BUILD_INSTRUMENT_CLIENT=ON \
   -DCMAKE_INSTALL_PREFIX="$run/install" -DCMAKE_PREFIX_PATH="$dyn;$omp" \
   -DBPATCH_PATH="$(dirname "$bpatch")" -DSYMTAB_PATH="$(dirname "$symtab")" \
   -DOMPT_PATH="$omp_inc" -DDYNINST_LIB="$dynapi" -DCOMMON="$common" \
-  -DINSTRUCTION_LIB="$instruction" -DPARSE_LIB="$parse" -DSYMTAB_LIB="$sym" -DSYMTABAPI="$sym"
+  -DINSTRUCTION_LIB="$instruction" -DPARSE_LIB="$parse" -DSYMTAB_LIB="$sym"
 cmake --build "$run/build" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
 cmake --install "$run/build"
 client="$run/install/bin/InstrumentMain"
@@ -72,7 +73,8 @@ check_lib() {
   [[ -n "$loaded" && "$loaded" -ef "$expected" ]] || fail "Expected $expected, loaded ${loaded:-nothing} in $binary"
 }
 check_lib "$client" libdyninstAPI "$dynapi"
-check_lib "$ROMP_PATH" libsymtabAPI "$sym"
+check_lib "$client" libsymtabAPI "$sym"
+bash "$repo/script/check-library.sh" "$ROMP_PATH"
 check_lib ./smoke libomp "$libomp"
 if grep -Eq 'lib(gomp|omp|iomp5)\.so' "$client.ldd"; then
   fail 'InstrumentMain links an OpenMP runtime. Check parallel parsing and dependencies.'
