@@ -13,3 +13,9 @@ Packaging on the VM may be reconsidered once native results are reproducible. It
 Use the latest merged guides on `develop` for active development. Review proposed changes on task branches. Publish stable milestones through approved merges from `develop` to `master`. Treat older uploads and chat summaries as snapshots. Cite the branch and commit when handing work between ChatGPT and Codex.
 
 Record future decisions here with the date, reason and consequences. Mark superseded decisions explicitly.
+
+## 2026-12-25 • Official LLVM OpenMP and public OMPT
+
+Use official LLVM releases and the public OpenMP Tools interface. Start with Debian 13's matched `clang-19` and `libomp-19-dev` packages. Verify the loaded runtime, callbacks and synchronous inquiries independently of ROMP before adapting the detector. Resolve compatibility issues in ROMP. Keep the detector algorithms fixed during interface work.
+
+**Superseded** — the bootstrap plan required reproducing the patched `romp-mod` baseline and comparing Dyninst 12 and 13 before changing OpenMP. Neither custom fork is a prerequisite. Retain the historical LLVM fork (dispatch and introspection work) and Dyninst fork (relocated source lines) for research provenance only. Defer the Dyninst release choice, optional line reporting and algorithmic reevaluation until runtime compatibility is established. The native VM and review decisions above still apply.

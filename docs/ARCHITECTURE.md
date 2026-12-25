@@ -16,12 +16,16 @@ See [AGENTS.md](../AGENTS.md) for build commands and [project status](PROJECT_ST
 
 The native Linux build uses CMake 3.20+, C++17, Boost, glog, gflags, TBB, Dyninst and OMPT-enabled LLVM OpenMP. For instrumentation, set `DYNINSTAPI_RT_LIB` to Dyninst's runtime library and `ROMP_PATH` to the built `libromp.so`.
 
+### Official runtime migration
+
+The first compatibility target is official LLVM 19 on Debian 13. The [standalone diagnostic](../README.md#standalone-ompt-diagnostic) uses the public `omp-tools.h` interface and a Clang OpenMP fixture. It bypasses both CMake targets. The current detector still implements historical callback assumptions. See the [compatibility assessment](OMPT.md) before integrating it.
+
 ### Historical reference only
 
 The earlier baseline used GCC 11, Clang 14, classic TBB 2020.3, Dyninst 12.0.0 (parallel parsing off) and the `romp-mod` OpenMP fork. See the [VM handoff](PROJECT_STATUS.md) for the current toolchain and missing dependencies.
 
-The thesis (§3.7.2, p. 85) used the [romp-mod LLVM branch](https://github.com/zygyz/llvm-project/tree/romp-mod) for dispatch callbacks and a fix for nondeterministic runtime queries. Dispatch events let ROMP label individual work items. Before changing the runtime, test those events with `schedule(dynamic, 1)` as in §3.8.3. The two write tests alone cannot verify them.
+The thesis (§3.7.2, p. 85) used the [romp-mod LLVM branch](https://github.com/zygyz/llvm-project/tree/romp-mod) for dispatch callbacks and a fix for nondeterministic runtime queries. Dispatch events let ROMP label individual work items. The dynamic chunk-one experiment in §3.8.3 motivates a dedicated dispatch test beyond the two write cases. The historical Dyninst fork addressed relocated line information. Both forks are retained for provenance only.
 
 ## Dyninst compatibility
 
-[Dyninst 13.0.0](https://github.com/dyninst/dyninst/releases/tag/v13.0.0) is the upgrade candidate. The tagged headers include the BPatch load/store point lookup, instruction and byte-count accessors, binary writer, register read sets and Symtab source mapping used by ROMP. The release changes several Symtab APIs. Header inspection alone cannot establish build or runtime compatibility. See [the native comparison](../README.md#compare-dyninst-versions).
+[Dyninst 13.0.0](https://github.com/dyninst/dyninst/releases/tag/v13.0.0) is a deferred candidate. The tagged headers include the BPatch load/store point lookup, instruction and byte-count accessors, binary writer, register read sets and Symtab source mapping used by ROMP. The release changes several Symtab APIs. Header inspection alone cannot establish build or runtime compatibility. The release choice remains open.
