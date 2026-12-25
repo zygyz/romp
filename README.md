@@ -8,7 +8,58 @@ Operating Systems: Linux
 
 Architecture: x86_64
 
-### Install ROMP
+### Native development on the Linux VM
+
+Keep one Git checkout on the x86-64 Linux VM. Use SSH for a shell or VS Code Remote - SSH to edit that same checkout. Run every command below on the VM. Keep the VM access helper and personal SSH settings outside Git.
+
+```bash
+cd "$HOME/romp"
+git status --short --branch
+df -h "$HOME"
+```
+
+The native check requires CMake 3.20+, a C++17 compiler, Clang with LLVM OpenMP, the development packages for Boost, glog, gflags and TBB, and one selected Dyninst installation. See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the reference versions and the reason to keep the patched OpenMP runtime during migration. Inspect disk space before downloading large sources. The historical module setup below contains site-specific paths.
+
+After installing dependencies, adjust the prefixes to the actual installations. Each check creates a fresh directory under `~/.cache/romp`. Set `ROMP_CHECK_ROOT` to place these runs on another filesystem. Save the printed directory and compare the logs between versions.
+
+```bash
+export OPENMP_PREFIX="$HOME/opt/romp-mod"
+export DYNINST_PREFIX="$HOME/opt/dyninst-12.0.0"
+# If needed, set ROMP_CLANG to a matching compiler such as clang-14.
+# For nonstandard header locations, set ROMP_OMP_INCLUDE to the directory with both OpenMP headers.
+bash script/check-native.sh "$DYNINST_PREFIX" "$OPENMP_PREFIX"
+```
+
+The check builds ROMP, verifies library paths, rewrites a two-thread program and runs two separate processes. Shared writes should produce `data race found:`. Disjoint writes should produce `data race not found`. A missing, repeated or contradictory verdict, a failed process, a missing completion marker or a timeout fails the check. It does not validate dispatch events or establish benchmark accuracy.
+
+### Compare Dyninst versions
+
+Keep the 12.0.0 installation intact. Test [13.0.0](https://github.com/dyninst/dyninst/releases/tag/v13.0.0) in a separate prefix. The release defaults to [parallel parsing](https://github.com/dyninst/dyninst/blob/v13.0.0/cmake/DyninstOptions.cmake). Turn it off for ROMP. The following optional commands build the candidate from the pinned release after you have installed its dependencies and verified available disk space. Use a fresh build directory.
+
+```bash
+(
+  set -eu
+  : "${OPENMP_PREFIX:?Set OPENMP_PREFIX to the reference runtime first}"
+  work=$(mktemp -d "$HOME/dyninst13.XXXXXXXX")
+  echo "Source and build directory: $work"
+  prefix="$HOME/opt/dyninst-13.0.0"
+  if [ -e "$prefix" ]; then echo "Use a fresh prefix for this trial" >&2; exit 1; fi
+  git clone --depth 1 --branch v13.0.0 https://github.com/dyninst/dyninst.git "$work/src"
+  test "$(git -C "$work/src" rev-parse HEAD)" = 268b6300b59d507317b6c342ae9588eb6fedf2ac
+  cmake -S "$work/src" -B "$work/build" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$prefix" -DUSE_OpenMP=OFF
+  grep -Fx 'USE_OpenMP:BOOL=OFF' "$work/build/CMakeCache.txt"
+  cmake --build "$work/build" --parallel 2
+  cmake --install "$work/build"
+  bash script/check-native.sh "$prefix" "$OPENMP_PREFIX"
+)
+```
+
+Record both builds and compare the per-case verdicts on a fixed DataRaceBench subset before promoting the candidate. Keep the compiler, runtime and inputs unchanged. If 12.0.0 cannot be reproduced, report the candidate as an independent trial.
+
+### Historical Spack setup
+
+The original installation procedure follows for reference. Review the paths before use. The legacy `install.sh` deletes the existing `build/` and `install/` directories.
 
 1. Install `spack`
 
@@ -129,7 +180,7 @@ export ROMP_PATH=/path/to/romp/install/lib/libromp.so
 3. Export `CMAKE_PREFIX_PATH`
 `CMAKE_PREFIX_PATH` allows cmake to find header files of custom installed OpenMP library 
 ```
-export CMAKE_PREFIX_path=/path/to/llvm-project-install/:$CMAKE_PREFIX_PATH
+export CMAKE_PREFIX_PATH=/path/to/llvm-project-install/:${CMAKE_PREFIX_PATH:-}
 ```
  
 #### Compile and instrument a program
@@ -168,3 +219,36 @@ includes x bytes, ROMP checks ceil(x/4) words.
 * run `test.inst` to check data races for program `test`
 
 
+## AI-Assisted Development
+
+ROMP originated as a doctoral research project. Its original race detection algorithms, technical architecture, and research contributions predate the introduction of generative AI into the project.
+
+Since December 2026, ROMP has adopted a human-led, AI-native engineering workflow to support its modernization and continued development.
+
+### Roles and Responsibilities
+
+- **Project maintainer (Yizi Gu):** Technical direction, algorithm design, architectural decisions, code review, correctness assessment, and release approval.
+- **ChatGPT:** Research, architecture exploration, technical analysis, development planning, and engineering tradeoff discussions.
+- **Codex:** Software implementation, refactoring, debugging, regression testing, performance benchmarking, and technical documentation.
+
+### Authorship and Transparency
+
+The project aims to maintain transparent attribution of human and AI contributions. Changes implemented entirely by Codex are intended to be attributed to a dedicated AI engineering identity, `romp-codex[bot]`. Jointly implemented changes use appropriate shared authorship.
+
+AI-authored changes are subject to human review and approval through pull requests before integration into shared development branches.
+
+### Engineering Principles
+
+AI-generated implementations must satisfy the same engineering standards as human-written code.
+
+Technical decisions must be grounded in sound reasoning and reproducible empirical evidence.
+
+Correctness, performance, and compatibility must be validated through appropriate testing and benchmarking.
+
+Experimental results, known limitations, and unresolved issues must be documented accurately.
+
+Original research contributions must remain distinguishable from subsequent AI-assisted development.
+
+The objective is to combine human technical expertise with AI engineering capabilities to produce reliable, maintainable, and reproducible systems software.
+
+For development guidelines, see [AGENTS.md](AGENTS.md).
