@@ -2,11 +2,29 @@
 
 ## P0.3 • LLVM 19 OMPT event decoding • 2026-12-25
 
-**[Design approved](DECISIONS.md#2026-12-25--separate-openmp-event-decoding-from-analysis). Implementation has not started.** Branch `fix/llvm19-ompt-callbacks` starts at fetched `origin/develop` and HEAD `33da587b9b7271fc52ba6ae29237c2fea354227d`. Leave the superseded registration and inquiry attempt in stash `154c251`. This handoff changes documentation only.
+**Phase 2 implemented for review** on `fix/llvm19-ompt-callbacks` at fetched `origin/develop` `79bda007ca7740dd9bca4059922c0fd5c0328bde`. The [C++17 interface](ARCHITECTURE.md#openmp-consumer-interface) and registration layer implement the first two phases of the [approved design](DECISIONS.md#2026-12-25--separate-openmp-event-decoding-from-analysis). The legacy detector, OMPT entry points, `checkAccess` and instrumentation are unchanged. Leave the superseded attempt in stash `154c251`.
 
-**Next action** — present the Phase 1 plan and obtain explicit maintainer authorization before coding. Start with ROMP-owned types and the compile-time consumer interface under `RompLib/OpenMP/`. Then address registration and capabilities, execution context and lifetimes, semantic decoding, the diagnostic consumer and integration validation in that order. Diagnostic mode selection and output format remain open.
+### Phase 2 validation
 
-**Validation plan** — track all 37 distinct callback IDs in LLVM 19's `FOREACH_OMPT_EVENT` (25 host, 4 device, 4 target and 4 target EMI). Distinguish registration, synthetic tests and observed runtime events in the coverage matrix. Exercise unknown kinds, malformed payloads and unavailable inquiries. Check real fixtures for identities, scheduling, lifetimes, guaranteed endpoint pairs, payloads and inquiry consistency. Include both smoke modes and the [independent diagnostic](../README.md#standalone-ompt-diagnostic). Record device coverage gaps explicitly.
+The [registration layer](ARCHITECTURE.md#ompt-callback-registration) reports one capability for each of 37 callbacks. `NotAttempted` distinguishes missing entry points or handlers from an unrecognized runtime result (`Unknown`). Only test code supplies handlers so far. All checks below used the same Debian 13.8 VM and unpatched LLVM 19.1.7 packages as Phase 1.
+
+- **Synthetic registration passed.** `bash script/check-ompt-registration.sh` used Clang++ 19 with `-std=c++17 -O2 -g -Wall -Wextra -Werror -pedantic -IRompLib`. All IDs passed the seven result cases and the suite checked null lookup, missing setter and missing handler paths. Separate negative compiles rejected a mismatched callback pointer and duplicate identity mapping. G++ 14.2.0 passed the synthetic suite with the Phase 1 sanitizer flags plus `-idirafter /usr/lib/llvm-19/lib/clang/19/include`, `ASAN_OPTIONS=detect_leaks=0` and `UBSAN_OPTIONS=halt_on_error=1`. A second run outside the sandbox tracer passed with leak detection enabled.
+- **Runtime registration passed.** The script built a test tool with `-shared -fPIC` and the smoke program with the C flags below. Ran both uninstrumented modes with `OMP_NUM_THREADS=2`, `OMP_DYNAMIC=FALSE`, `OMP_TOOL=enabled` and `OMP_TOOL_LIBRARIES` pointing to that tool. Both processes and 20 additional runs per mode produced the same [registration and invocation counts](OMPT.md#decoder-registration-coverage). LLVM returned Always for 34 IDs and Never for device unload and both target map variants. Seven host IDs fired. Device and target events remain unobserved.
+- **Regression checks passed.** The Phase 1 interface test, Release library-only build and export check passed. The independent diagnostic passed 80/80 processes and 7,310 paired probes under the settings below. Logs are in `build/ompt-registration.Jp0WibRp/` and `build/p03-phase2.3rm3NGTd/`. The test tool performs no race analysis. The known legacy callback failure and missing Dyninst remain unresolved. No detector performance path changed.
+
+**Next action** — review Phase 2, then implement runtime context associations, stable ID assignment and lifetime management. Semantic decoding, the diagnostic consumer and integration validation follow. Diagnostic mode selection and output format remain open.
+
+**Remaining validation** — extend the [coverage matrix](OMPT.md#decoder-registration-coverage) with synthetic decoding and observed payloads. Exercise unknown kinds, malformed payloads and unavailable inquiries. Check real fixtures for identities, scheduling, lifetimes, guaranteed endpoint pairs, payloads and inquiry consistency. Record device coverage gaps explicitly.
+
+### Phase 1 validation
+
+The checks ran on the Debian 13.8 x86-64 Google Cloud VM with the unpatched LLVM 19.1.7 and library packages recorded below. Local build and diagnostic logs are under `build/p03-phase1.oQ4kNmRw/`.
+
+- **Directory change verified.** Moved the five headers into [RompLib/OpenMP/Decoder](../RompLib/OpenMP/Decoder/). The dispatch header is now [EventSink.h](../RompLib/OpenMP/Decoder/EventSink.h). All five header contents remained unchanged. The standalone interface test and both two-thread smoke modes with OMPT disabled passed again after the move.
+- **Interface passed.** `bash script/check-openmp-events.sh` used Clang++ 19 with C++17, `-Wall -Wextra -Werror -pedantic` and `-O2` for the test. All five headers compiled independently. The test included no OpenMP runtime headers. Two synthetic consumers exercised typed metadata, different creation and scheduling relationships, synchronous delivery, region and wait endpoints, registration results, fidelity, diagnostics, finalization and copied dependence and target mapping lists. A separate compile rejected a raw pointer payload. Comparing the callback names against the installed LLVM 19 header found 37 distinct matches.
+- **Sanitizers passed.** Built `tests/openmp/consumer.cpp` with G++ 14.2.0, `-std=c++17 -IRompLib -g -O1 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer`. LeakSanitizer could not inspect threads under the sandbox tracer. Rerunning outside the tracer passed with leak detection enabled.
+- **Existing checks passed.** The Release library-only build below and `script/check-library.sh` passed with existing warnings. Both smoke modes printed completion markers at two threads with dynamic teams off, `OMP_TOOL=disabled` and the library linked with `-Wl,--no-as-needed -lromp`. The [independent diagnostic](../README.md#standalone-ompt-diagnostic) passed 80/80 processes and 7,310 paired probes with the original two- and four-thread settings. Neither check delivers runtime events to the new interface.
+- **Known failure reproduced.** With `OMP_TOOL=enabled` and the legacy library selected, both uninstrumented modes aborted at synchronization kind 9 as below. Dyninst is absent, so instrumented race verdicts remain blocked. No benchmarks were run because the interface is outside the detector execution path.
 
 ### Legacy baseline at 33da587
 
@@ -27,8 +45,6 @@ for mode in disjoint shared; do
     OMP_TOOL_LIBRARIES="$run/RompLib/libromp.so" timeout 15s "$run/smoke" "$mode"
 done
 ```
-
-**Blocked** — instrumented race verdicts require Dyninst, which is absent. **Not run** — new decoder tests and benchmarks await implementation. The earlier standalone diagnostic below exercises a separate tool.
 
 ## P0.2.1 • Diagnostic validation • 2026-12-25
 

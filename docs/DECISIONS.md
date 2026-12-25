@@ -30,13 +30,13 @@ Build `libromp.so` independently of Dyninst. The detector receives memory access
 
 ### Module boundaries
 
-Isolate the new code under `RompLib/OpenMP/`. Keep the legacy detector available and limit integration changes to build rules, tool initialization and routing. Preserve OMPT signatures, the six-argument `checkAccess` ABI and Dyninst argument order.
+Under `RompLib/OpenMP/`, keep the decoder and its consumer interface in `Decoder/` and concrete consumers in `Consumers/`. Keep the legacy detector available and limit integration changes to build rules, tool initialization and routing. Preserve OMPT signatures, the six-argument `checkAccess` ABI and Dyninst argument order.
 
 | Planned directory | Responsibility |
 | --- | --- |
-| `Events/` | Define ROMP-owned event types, enums, identities, capabilities and diagnostics. Group events by OpenMP meaning. For example, distinguish barriers, taskwait and taskgroup, retain barrier kinds and endpoints, and distinguish a synchronization region from time spent waiting. |
-| `Context/` | Represent the minimal execution state shared with consumers through typed thread, task and parallel contexts. |
-| `OMPT/` | Own all use of `omp-tools.h` in the new code. Register callbacks, associate runtime data with contexts, translate payloads, perform inquiries and validate observations. |
+| `Decoder/Events/` | Define ROMP-owned event types, enums, identities, capabilities and diagnostics. Group events by OpenMP meaning. For example, distinguish barriers, taskwait and taskgroup, retain barrier kinds and endpoints, and distinguish a synchronization region from time spent waiting. |
+| `Decoder/Context/` | Represent the minimal execution state shared with consumers through typed thread, task and parallel contexts. |
+| `Decoder/OMPT/` | Own all use of `omp-tools.h` in the new code. Register callbacks, associate runtime data with contexts, translate payloads, perform inquiries and validate observations. |
 | `Consumers/Diagnostic/` | Collect events and summarize coverage and decoding problems. This is the only consumer in P0.3. In opt-in diagnostic mode, support ordinary and instrumented binaries, bypass detector work including memory analysis, and emit no race verdict. |
 
 Use the official [OpenMP 5.1 OMPT rules](https://www.openmp.org/spec-html/5.1/openmpsu207.html) and the applicable [OpenMP 5.2 callback definitions](https://www.openmp.org/spec-html/5.2/openmpsu232.html) for newer features exposed by LLVM 19. Keep runtime-specific encodings and verified workarounds inside the decoder. Copy transient payloads before returning from callbacks. Preserve per-thread order and object relationships. Neither trace file order nor numerical IDs establish happens-before.

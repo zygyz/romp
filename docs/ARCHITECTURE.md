@@ -22,6 +22,24 @@ The default build also configures `InstrumentMain`, which requires Dyninst, Boos
 
 The first compatibility target is official LLVM 19 on Debian 13. The [standalone diagnostic](../README.md#standalone-ompt-diagnostic) uses the public `omp-tools.h` interface and a Clang OpenMP fixture. It bypasses both CMake targets. The current detector still implements historical callback assumptions. See the [compatibility assessment](OMPT.md) before integrating it.
 
+### OpenMP consumer interface
+
+The [P0.3 design](DECISIONS.md#2026-12-25--separate-openmp-event-decoding-from-analysis) starts with a header-only interface under [RompLib/OpenMP/Decoder](../RompLib/OpenMP/Decoder/). The detector still follows the execution path above. No runtime callback delivers these events yet.
+
+- [Types](../RompLib/OpenMP/Decoder/Events/Types.h) distinguish registration coverage, the fidelity of an individual event and diagnostic details. The consumer decides whether to continue its analysis. Callback names identify sources independently of runtime numbers.
+- [Host](../RompLib/OpenMP/Decoder/Events/Host.h) and [offload](../RompLib/OpenMP/Decoder/Events/Offload.h) payloads own their values. For example, a chunk carries its start and iteration count. A barrier carries its kind, endpoint and whether it describes the synchronization region or the wait. [EventSink](../RompLib/OpenMP/Decoder/EventSink.h) selects the concrete consumer's `onEvent(context, info, payload)` overload synchronously. Separate calls deliver capabilities, diagnostics and finalization.
+- [ExecutionContext](../RompLib/OpenMP/Decoder/Context/ExecutionContext.h) borrows decoder-owned objects for one call. Missing associations are null. A consumer defines `ThreadMetadata`, `TaskMetadata` and `ParallelMetadata` and manages the pointers in the corresponding slots. It can retain IDs and copied fields. It must synchronize access to shared metadata. The decoder will be responsible for assigning unique IDs, ordering delivery per thread and keeping contexts alive.
+
+Run `bash script/check-openmp-events.sh` from the checkout root. It compiles each public header with Clang 19, checks the test's compiler dependencies for runtime headers and runs [two synthetic consumers](../tests/openmp/consumer.cpp). This tests the C++17 interface independently of registration, runtime decoding and race detection.
+
+### OMPT callback registration
+
+[Registration.h](../RompLib/OpenMP/Decoder/OMPT/Registration.h) accepts a runtime lookup function, a `CallbackHandlers` table and an `EventSink`. LLVM 19's `FOREACH_OMPT_EVENT` supplies the callback IDs and exact function pointer types. A compile-time check requires a one-to-one mapping to ROMP callback identities. The code converts each typed handler to the generic OMPT pointer only at the registration call.
+
+During initialization, `registerCallbacks` reports one capability per identity. It preserves the six [registration outcomes](https://www.openmp.org/spec-html/5.2/openmpsu230.html) and reports an unrecognized result as `Unknown` with its raw value in a diagnostic. A missing lookup or setter produces one diagnostic and marks every registration `NotAttempted`. A missing handler skips only that ID and generates a diagnostic because [passing null disables a callback](https://www.openmp.org/spec-html/5.1/openmpsu215.html). The consumer determines whether the reported coverage is sufficient.
+
+Only the [registration test tool](../tests/openmp/registration-tool.cpp) currently supplies handlers. See the [registration matrix](OMPT.md#decoder-registration-coverage) for the scope of this check. Production initialization and the detector are unchanged.
+
 ### Historical reference only
 
 The earlier baseline used GCC 11, Clang 14, classic TBB 2020.3, Dyninst 12.0.0 (parallel parsing off) and the `romp-mod` OpenMP fork. See the [VM handoff](PROJECT_STATUS.md) for the current toolchain and missing dependencies.
