@@ -1,6 +1,6 @@
 # LLVM 19 OMPT compatibility assessment
 
-**Scope** — Debian 13 CPU runtime, VM run of 2026-12-25. See [project status](PROJECT_STATUS.md) for the exact environment. The standalone tool measures the public interface. The ROMP column below comes from source inspection and a declaration check. No detector changes or detector verdicts are included.
+**Scope** — Debian 13 CPU runtime, VM run of 2026-12-25. See [project status](PROJECT_STATUS.md) for the exact environment. The standalone diagnostic measures the public interface. The [decoder registration test](#decoder-registration-coverage) uses a separate tool. The ROMP column below comes from source inspection and a declaration check. No detector changes or detector verdicts are included.
 
 ## Reproduce and read the traces
 
@@ -25,9 +25,34 @@ The driver and analyzer now enforce the five checks identified during [PR #27](h
 
 Run [the regression suite](../tests/ompt/test_validation.py) with `python3 tests/ompt/test_validation.py -v`. It exercises header shadowing and checks rejection of altered traces for the expected reason. Shuffled valid traces and conditional registrations are positive controls. See [project status](PROJECT_STATUS.md) for the latest checks. The measurements below refer to the original baseline run.
 
+## Decoder registration coverage
+
+Run `bash script/check-ompt-registration.sh` on the Debian 13 VM. The [synthetic test](../tests/openmp/registration.cpp) rotates all 37 IDs through the six defined results and one unknown code. It checks the ID and handler for every registration, including callbacks with identical signatures. It also checks missing lookup, setter and handler paths. These tests cover registration only.
+
+The [test tool](../tests/openmp/registration-tool.cpp) uses the same registration code with [typed counters](../tests/openmp/RegistrationProbe.h) and the real LLVM 19 runtime. The table gives results per two-thread smoke process for both `disjoint` and `shared`. Names omit the `ompt_callback_` prefix. Each log row records the runtime ID, callback name, registration result and observed count. These expectations are specific to this runtime and these inputs.
+
+| Family | Callbacks | IDs | Synthetic registration | Runtime registration | Calls per ID |
+| --- | --- | ---: | --- | --- | ---: |
+| Host | `thread_begin`, `thread_end` | 2 | Passed | Always | 2 |
+| Host | `parallel_begin`, `parallel_end` | 2 | Passed | Always | 1 |
+| Host | `implicit_task` | 1 | Passed | Always | 6 |
+| Host | `sync_region`, `sync_region_wait` | 2 | Passed | Always | 4 |
+| Host | `task_create`, `task_schedule`, `dependences`, `task_dependence` | 4 | Passed | Always | 0 |
+| Host | `work`, `masked`, `dispatch`, `reduction`, `flush`, `cancel` | 6 | Passed | Always | 0 |
+| Host | `lock_init`, `lock_destroy`, `mutex_acquire`, `mutex_acquired`, `mutex_released`, `nest_lock` | 6 | Passed | Always | 0 |
+| Host | `control_tool`, `error` | 2 | Passed | Always | 0 |
+| Device | `device_initialize`, `device_finalize`, `device_load` | 3 | Passed | Always | 0 |
+| Device | `device_unload` | 1 | Passed | Never | 0 |
+| Target | `target`, `target_data_op`, `target_submit` | 3 | Passed | Always | 0 |
+| Target | `target_map` | 1 | Passed | Never | 0 |
+| Target EMI | `target_emi`, `target_data_op_emi`, `target_submit_emi` | 3 | Passed | Always | 0 |
+| Target EMI | `target_map_emi` | 1 | Passed | Never | 0 |
+
+The seven observed host IDs accounted for 20 invocations per process. No device or target activity occurred. The handlers count invocations without decoding arguments. Registration results alone cannot establish event fidelity, pairing or offload behavior.
+
 ## Measured callbacks
 
-All 15 registrations returned `ompt_set_always` (5) in all 80 processes. A compile-only C++17 check compared the addresses of all 14 declarations in [Callbacks.h](../RompLib/include/Callbacks.h) with their corresponding LLVM 19 callback typedefs using `std::is_same_v`. All matched. The diagnostic also registers `task_dependence` for edges.
+In the independent diagnostic, all 15 registrations returned `ompt_set_always` (5) in all 80 processes. A compile-only C++17 check compared the addresses of all 14 declarations in [Callbacks.h](../RompLib/include/Callbacks.h) with their corresponding LLVM 19 callback typedefs using `std::is_same_v`. All matched. The diagnostic also registers `task_dependence` for edges.
 
 | Callback | Total invocations across 80 processes |
 | --- | --- |
