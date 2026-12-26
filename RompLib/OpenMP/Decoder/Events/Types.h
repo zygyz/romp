@@ -45,7 +45,8 @@ struct EventInfo {
 enum class Problem {
   UnknownKind, MalformedPayload, MissingContext, ConflictingContext,
   MissingInquiry, UnavailableInformation, InquiryMismatch, UnknownRegistration,
-  MissingLookup, MissingSetCallback, MissingHandler
+  MissingLookup, MissingSetCallback, MissingHandler,
+  InvalidTransition, IncompleteLifetime, IdentityExhausted
 };
 
 // A problem can be reported even when no event can safely be delivered.
