@@ -1,5 +1,9 @@
 # ROMP project status
 
+## Submission workflow • 2026-12-26
+
+The [submission skill](../.agents/skills/romp-submit/SKILL.md) requires a reproducible test plan in PR descriptions for changes that go beyond administrative work. The plan gives runnable commands, prerequisites, expected results and the checks actually run. Purely administrative PRs can summarize applicable checks briefly. Reviewed the documentation diff and verified the skill link and Git whitespace checks. The update is ready for review on `docs/romp-submit-test-plan`.
+
 ## P0.3 • LLVM 19 OMPT event decoding • 2026-12-25
 
 **Phase 2 implemented for review** on `fix/llvm19-ompt-callbacks` at fetched `origin/develop` `79bda007ca7740dd9bca4059922c0fd5c0328bde`. The [C++17 interface](ARCHITECTURE.md#openmp-consumer-interface) and registration layer implement the first two phases of the [approved design](DECISIONS.md#2026-12-25--separate-openmp-event-decoding-from-analysis). The legacy detector, OMPT entry points, `checkAccess` and instrumentation are unchanged. Leave the superseded attempt in stash `154c251`.

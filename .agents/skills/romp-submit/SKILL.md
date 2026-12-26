@@ -54,7 +54,18 @@ preserving unrelated text. Create a PR only after confirming no match exists.
 
 Include summary, motivation, scope, key design decisions, validation results,
 limitations, unresolved issues, documentation changes, AI contributions and human
-review responsibilities. Never invent results or attribution. Verify the PR number,
+review responsibilities.
+
+Omit the **Test plan** section for purely administrative changes, such as prose-only
+documentation updates. Briefly summarize any applicable checks in the PR description.
+For other changes, include a **Test plan** section with copy-pasteable commands in
+fenced code blocks, in the order a reviewer should run them from the PR checkout.
+State the working directory, toolchain and other prerequisites, and include any
+required configuration, inputs and environment variables. Describe the expected
+result for each check. Identify which commands actually ran and record their results.
+Mark any skipped or pending checks and explain why.
+
+Never invent results or attribution. Verify the PR number,
 URL, base, head SHA and description on GitHub.
 
 ## E. Report and recover
