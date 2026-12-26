@@ -2,17 +2,30 @@
 
 ## Submission workflow • 2026-12-26
 
-The [submission skill](../.agents/skills/romp-submit/SKILL.md) requires a reproducible test plan in PR descriptions for changes that go beyond administrative work. The plan gives runnable commands, prerequisites, expected results and the checks actually run. Purely administrative PRs can summarize applicable checks briefly. Reviewed the documentation diff and verified the skill link and Git whitespace checks. The update is ready for review on `docs/romp-submit-test-plan`.
+The [submission skill](../.agents/skills/romp-submit/SKILL.md) requires a reproducible test plan in PR descriptions for changes that go beyond administrative work. The plan gives runnable commands, prerequisites, expected results and the checks actually run. Purely administrative PRs can summarize applicable checks briefly. Reviewed the documentation diff and verified the skill link and Git whitespace checks. [PR #37](https://github.com/zygyz/romp/pull/37) merged this update at `4630c39`.
 
 ## P0.3 • LLVM 19 OMPT event decoding • 2026-12-26
 
-**Phase 3 revised after review** on `feature/ompt-context-lifetimes` at fetched `origin/develop` `ebca09293660e0f1c64377097e39e507365e62dd`. [PR #34](https://github.com/zygyz/romp/pull/34) merged Phases 1 and 2. The [seven lifecycle handlers](ARCHITECTURE.md#execution-contexts-and-lifetimes) now handle recursive taskloop creators, discarded task cancellation, league initial tasks and target execution on LLVM helper threads. Only a test tool installs these handlers. Legacy detector code, `checkAccess`, callback signatures and Dyninst argument order are unchanged. Stash `154c251` remains untouched.
+**Phases 1–3 merged.** [PR #34](https://github.com/zygyz/romp/pull/34) merged Phases 1 and 2 at `ebca092`. [PR #35](https://github.com/zygyz/romp/pull/35) merged Phase 3 (`9b7e296`) at `8193bcd`, including four P1 and two P2 review fixes. The [seven lifecycle handlers](ARCHITECTURE.md#execution-contexts-and-lifetimes) now handle recursive taskloop creators, discarded task cancellation, league initial tasks and target execution on LLVM helper threads. Only a test tool installs these handlers. Legacy detector code, `checkAccess`, callback signatures and Dyninst argument order are unchanged. Stash `154c251` remains untouched.
 
-**Next action** — review the four P1 and two P2 fixes together. Phase 4 covers semantic decoding of the remaining callback families. Continue tracking registration, synthetic and observed coverage separately. The diagnostic consumer and integration validation follow. Diagnostic mode selection and output format remain open.
+**Next action** — start [Phase 4A synchronization decoding](ROADMAP.md#p03-phase-4a--synchronization-decoding) on `feature/ompt-sync-decoding` from updated `develop`. Of the 30 callbacks still using counters in the lifecycle tool, begin with `sync_region`, `sync_region_wait` and `reduction`. First add a regression for an implicit parallel barrier (kind 9) ending with null parallel data. Diagnostic mode selection and output format remain open.
+
+### Phase 4A baseline
+
+All four checks **passed** on clean `develop` at `4630c390a05047ce6ec4c370263e70af7e0d5415` on the Debian 13.8 x86-64 Google Cloud VM. Run from the checkout root with the unpatched LLVM 19.1.7 packages and default script settings documented below.
+
+| Command | Verified result before Phase 4A |
+| --- | --- |
+| `bash script/check-openmp-events.sh` | Interface checks passed. |
+| `bash script/check-ompt-registration.sh` | Synthetic registration and both two-thread smoke modes passed. |
+| `bash script/check-ompt-lifecycle.sh` | Synthetic checks and 73/73 native processes passed, including the four-thread million-task fixture. |
+| `bash script/check-ompt.sh` | Independent diagnostic passed 80/80 traces at two and four threads with 7,310 paired probes. |
+
+Local logs are in `build/ompt-lifecycle.OmW6DD3O/` and `build/develop-review.SI9PV6HI/` (the diagnostic used this directory as `ROMP_CHECK_ROOT`). Phase 4A tests were **not run** because the handlers are pending. The [Phase 3 RSS measurements](#phase-3-peak-resident-memory) predate this rerun. Instrumented verdicts remain **blocked** by missing Dyninst and the [legacy kind-9 failure](#legacy-baseline-at-33da587).
 
 ### Phase 3 validation
 
-On the Debian 13.8 Google Cloud VM with the unpatched LLVM 19.1.7 and library dependencies recorded below, ran `bash script/check-ompt-lifecycle.sh`. [Fixture and check details](OMPT.md#decoder-lifecycle-checks). Latest native logs are in `build/ompt-lifecycle.JPiL6D9w/`. The P2 review reproductions, regression logs and sanitizer build script are in `build/p03-fidelity.hLmgEnDi/`. Earlier P1 logs are in `build/p03-fixes.qq7zSs5O/`.
+On the Debian 13.8 Google Cloud VM with the unpatched LLVM 19.1.7 and library dependencies recorded below, ran `bash script/check-ompt-lifecycle.sh`. [Fixture and check details](OMPT.md#decoder-lifecycle-checks). Phase 3 review logs are in `build/ompt-lifecycle.JPiL6D9w/`. The P2 review reproductions, regression logs and sanitizer build script are in `build/p03-fidelity.hLmgEnDi/`. Earlier P1 logs are in `build/p03-fixes.qq7zSs5O/`.
 
 - **Both P2 regressions reproduced and resolved.** The original review harness confirmed a contradictory creator recovery and complete fidelity for conflicting flags. Both new synthetic checks failed before the fixes. Probes and creator recovery now share a consistency check. Rejected recovery leaves the task slot empty. Parallel begin and end preserve valid fields, diagnose raw flags and distinguish incomplete information from invalid combinations. The review harness and extended synthetic suite confirmed both fixes. These malformed inputs were injected synthetically.
 
