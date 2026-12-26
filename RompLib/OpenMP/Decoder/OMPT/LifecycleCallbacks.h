@@ -35,6 +35,9 @@ public:
     handlers.ompt_callback_implicit_task = implicitTask;
     handlers.ompt_callback_task_create = taskCreate;
     handlers.ompt_callback_task_schedule = taskSchedule;
+    handlers.ompt_callback_sync_region = synchronize<Callback::SyncRegion>;
+    handlers.ompt_callback_sync_region_wait = synchronize<Callback::SyncRegionWait>;
+    handlers.ompt_callback_reduction = synchronize<Callback::Reduction>;
   }
 
   ExecutionContext<Consumer> current() const { return manager.current(thread); }
@@ -92,6 +95,46 @@ private:
   }
 
   static void* association(ompt_data_t* data) { return data ? data->ptr : nullptr; }
+
+  template <Callback source>
+  static void synchronize(ompt_sync_region_t kind, ompt_scope_endpoint_t raw,
+                          ompt_data_t* region, ompt_data_t* task, const void* address) {
+    if (raw == ompt_scope_beginend)
+      return fail(source, Problem::MalformedPayload, raw);
+    if (raw != ompt_scope_begin && raw != ompt_scope_end)
+      return fail(source, Problem::UnknownKind, raw);
+    const auto endpoint = raw == ompt_scope_begin ? Endpoint::Begin : Endpoint::End;
+    constexpr auto phase = source == Callback::SyncRegionWait ? SyncPhase::Wait : SyncPhase::Region;
+    auto deliver = [&](const auto& event) {
+      active->manager.synchronize(thread, association(task), association(region),
+                                   region != nullptr, info(source, address), event);
+    };
+
+    if (kind == ompt_sync_region_reduction) {
+      if (source != Callback::Reduction) return fail(source, Problem::MalformedPayload, kind);
+      return deliver(Reduction{endpoint});
+    }
+    if (source == Callback::Reduction) {
+      if (kind < ompt_sync_region_barrier || kind > ompt_sync_region_barrier_teams)
+        return fail(source, Problem::UnknownKind, kind);
+      return fail(source, Problem::MalformedPayload, kind);
+    }
+
+    BarrierKind barrier;
+    switch (kind) {
+      case ompt_sync_region_taskwait: return deliver(Taskwait{phase, endpoint});
+      case ompt_sync_region_taskgroup: return deliver(Taskgroup{phase, endpoint});
+      case ompt_sync_region_barrier: barrier = BarrierKind::Generic; break;
+      case ompt_sync_region_barrier_implicit: barrier = BarrierKind::Implicit; break;
+      case ompt_sync_region_barrier_explicit: barrier = BarrierKind::Explicit; break;
+      case ompt_sync_region_barrier_implementation: barrier = BarrierKind::Implementation; break;
+      case ompt_sync_region_barrier_implicit_workshare: barrier = BarrierKind::ImplicitWorkshare; break;
+      case ompt_sync_region_barrier_implicit_parallel: barrier = BarrierKind::ImplicitParallel; break;
+      case ompt_sync_region_barrier_teams: barrier = BarrierKind::Teams; break;
+      default: return fail(source, Problem::UnknownKind, kind);
+    }
+    deliver(Barrier{barrier, phase, endpoint});
+  }
 
   static EventInfo info(Callback source, const void* address) {
     EventInfo result{source, Fidelity::Complete};

@@ -1,10 +1,12 @@
 #include "OpenMP/Decoder/OMPT/LifecycleCallbacks.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstring>
 #include <future>
 #include <thread>
+#include <variant>
 #include <vector>
 
 #ifdef NDEBUG
@@ -30,6 +32,14 @@ struct Consumer {
   std::future<void> resume;
   bool finalized = false;
   bool recovered = false;
+  struct Sync {
+    EventInfo info;
+    ThreadId thread;
+    TaskId task;
+    ParallelId parallel;
+    std::variant<Barrier, Taskwait, Taskgroup, Reduction> payload;
+  };
+  std::vector<Sync> sync;
 
   void onDiagnostic(const Context&, const Diagnostic& issue) {
     issues.push_back(issue.problem);
@@ -38,7 +48,13 @@ struct Consumer {
   void onFinalize() { finalized = true; }
 
   template <typename Event>
-  void onEvent(const Context&, const EventInfo&, const Event&) {}
+  void onEvent(const Context& c, const EventInfo& info, const Event& event) {
+    if constexpr (std::is_constructible_v<decltype(Sync::payload), Event>) {
+      sync.push_back({info, c.thread ? c.thread->id : ThreadId::Unknown,
+                      c.task ? c.task->id : TaskId::Unknown,
+                      c.parallel ? c.parallel->id : ParallelId::Unknown, event});
+    }
+  }
 
   void onEvent(const Context&, const EventInfo& info, const Parallel& event) {
     lastParallel = event;
@@ -81,6 +97,14 @@ struct Fixture {
     decoder.install(cb);
     cb.ompt_callback_thread_begin(ompt_thread_initial, &primary);
     cb.ompt_callback_implicit_task(ompt_scope_begin, nullptr, &root, 1, 1, ompt_task_initial);
+  }
+
+  auto syncHandlers() const {
+    return std::array{
+      std::pair{Callback::SyncRegion, cb.ompt_callback_sync_region},
+      std::pair{Callback::SyncRegionWait, cb.ompt_callback_sync_region_wait},
+      std::pair{Callback::Reduction, cb.ompt_callback_reduction}
+    };
   }
 
   void begin(unsigned size = 1) {
@@ -131,6 +155,7 @@ void testMigrationAndDelayedEnd() {
   Fixture f;
   f.begin(2);
   auto& cb = f.cb;
+  assert(cb.ompt_callback_sync_region && cb.ompt_callback_sync_region_wait);
   auto& stats = f.decoder.statistics();
   ompt_data_t task{};
   auto creator = f.decoder.current().task->id;
@@ -152,9 +177,27 @@ void testMigrationAndDelayedEnd() {
     assert(current->schedulingParent == parent && current->flags->untied);
     ++current->metadata->visits;
     cb.ompt_callback_task_schedule(&task, ompt_task_complete, &workerTask);
+    constexpr auto kind = ompt_sync_region_barrier_implicit_parallel;
+    cb.ompt_callback_sync_region(kind, ompt_scope_begin, &f.region, &workerTask, nullptr);
+    cb.ompt_callback_sync_region_wait(kind, ompt_scope_begin, nullptr, &workerTask, nullptr);
     completed.set_value();
     closed.get_future().wait();
     assert(f.decoder.current().parallel->id == team);
+    cb.ompt_callback_sync_region_wait(kind, ompt_scope_end, nullptr, &workerTask, nullptr);
+    cb.ompt_callback_sync_region(kind, ompt_scope_end, nullptr, &workerTask, nullptr);
+    assert(f.consumer.sync.size() == 4);
+    for (unsigned i = 0; i < 4; ++i) {
+      const auto& record = f.consumer.sync[i];
+      bool wait = i == 1 || i == 2;
+      assert(record.info.source == (wait ? Callback::SyncRegionWait : Callback::SyncRegion));
+      assert(record.info.fidelity == Fidelity::Complete && !record.info.codeAddress);
+      assert(record.thread == f.decoder.current().thread->id);
+      assert(record.parallel == team && record.task == parent);
+      const auto& barrier = std::get<Barrier>(record.payload);
+      assert(barrier.kind == BarrierKind::ImplicitParallel);
+      assert(barrier.phase == (wait ? SyncPhase::Wait : SyncPhase::Region));
+      assert(barrier.endpoint == (i < 2 ? Endpoint::Begin : Endpoint::End));
+    }
     cb.ompt_callback_implicit_task(ompt_scope_end, nullptr, &workerTask, 0, 1, ompt_task_implicit);
     cb.ompt_callback_thread_end(&thread);
   });
@@ -199,6 +242,170 @@ void testDetached() {
   assert(stats.tasksReclaimed == 2 && f.consumer.data.visits == 1);
   f.finish();
   assert(f.consumer.issues.empty());
+}
+
+void testSynchronization() {
+  Fixture f;
+  f.begin();
+  auto& records = f.consumer.sync;
+  auto current = f.decoder.current();
+  const std::pair<ompt_sync_region_t, BarrierKind> barriers[] = {
+    {ompt_sync_region_barrier, BarrierKind::Generic},
+    {ompt_sync_region_barrier_implicit, BarrierKind::Implicit},
+    {ompt_sync_region_barrier_explicit, BarrierKind::Explicit},
+    {ompt_sync_region_barrier_implementation, BarrierKind::Implementation},
+    {ompt_sync_region_barrier_implicit_workshare, BarrierKind::ImplicitWorkshare},
+    {ompt_sync_region_barrier_implicit_parallel, BarrierKind::ImplicitParallel}
+  };
+  for (auto raw : {ompt_scope_begin, ompt_scope_end}) {
+    const auto endpoint = raw == ompt_scope_begin ? Endpoint::Begin : Endpoint::End;
+    for (const auto& callback : f.syncHandlers()) {
+      const auto source = callback.first;
+      auto handler = callback.second;
+      assert(handler);
+      auto emit = [&](ompt_sync_region_t kind) -> const auto& {
+        records.clear();
+        const bool finalEnd = kind == ompt_sync_region_barrier_implicit_parallel &&
+                              source == Callback::SyncRegion && raw == ompt_scope_end;
+        handler(kind, raw, finalEnd ? nullptr : &f.region, &f.implicit, &f);
+        assert(records.size() == 1);
+        const auto& record = records.front();
+        assert(record.info.source == source && record.info.fidelity == Fidelity::Complete);
+        assert(record.info.codeAddress == reinterpret_cast<std::uintptr_t>(&f));
+        assert(record.thread == current.thread->id && record.task == current.task->id);
+        assert(record.parallel == current.parallel->id);
+        return record.payload;
+      };
+      if (source == Callback::Reduction) {
+        assert(std::get<Reduction>(emit(ompt_sync_region_reduction)).endpoint == endpoint);
+        continue;
+      }
+      const auto phase = source == Callback::SyncRegion ? SyncPhase::Region : SyncPhase::Wait;
+      for (auto [kind, expected] : barriers) {
+        auto barrier = std::get<Barrier>(emit(kind));
+        assert(barrier.kind == expected && barrier.phase == phase && barrier.endpoint == endpoint);
+      }
+      auto wait = std::get<Taskwait>(emit(ompt_sync_region_taskwait));
+      assert(wait.phase == phase && wait.endpoint == endpoint);
+      auto group = std::get<Taskgroup>(emit(ompt_sync_region_taskgroup));
+      assert(group.phase == phase && group.endpoint == endpoint);
+    }
+  }
+  f.end();
+  f.finish();
+  assert(f.consumer.issues.empty());
+}
+
+void testMalformedSync() {
+  Fixture f;
+  f.begin();
+  auto& consumer = f.consumer;
+  auto reject = [&](ompt_callback_sync_region_t handler, Callback source, ompt_sync_region_t kind,
+                    ompt_scope_endpoint_t endpoint, Problem problem, unsigned raw) {
+    auto before = consumer.issues.size();
+    handler(kind, endpoint, &f.region, &f.implicit, nullptr);
+    assert(consumer.sync.empty() && consumer.issues.size() == before + 1);
+    const auto& issue = consumer.lastIssue.value();
+    assert(issue.source == source && issue.problem == problem);
+    assert(issue.fidelity == Fidelity::Invalid && issue.rawValue == raw);
+  };
+  for (auto [source, handler] : f.syncHandlers()) {
+    const auto valid = source == Callback::Reduction ? ompt_sync_region_reduction :
+                                                       ompt_sync_region_taskgroup;
+    const auto wrong = source == Callback::Reduction ? ompt_sync_region_taskwait :
+                                                       ompt_sync_region_reduction;
+    reject(handler, source, wrong, ompt_scope_begin, Problem::MalformedPayload, wrong);
+    reject(handler, source, ompt_sync_region_t(11), ompt_scope_end, Problem::UnknownKind, 11);
+    reject(handler, source, valid, ompt_scope_endpoint_t(0), Problem::UnknownKind, 0);
+    reject(handler, source, valid, ompt_scope_beginend, Problem::MalformedPayload, ompt_scope_beginend);
+  }
+  f.end();
+  f.finish();
+}
+
+void testSyncAssociations() {
+  Fixture f;
+  auto& cb = f.cb;
+  auto& consumer = f.consumer;
+  std::thread unregistered([&] {
+    cb.ompt_callback_reduction(ompt_sync_region_reduction, ompt_scope_begin, nullptr, nullptr, nullptr);
+  });
+  unregistered.join();
+  assert(consumer.sync.empty() && consumer.issues == std::vector{Problem::MissingContext});
+  assert(consumer.lastIssue->source == Callback::Reduction);
+  assert(consumer.lastIssue->fidelity == Fidelity::Invalid);
+  cb.ompt_callback_sync_region(ompt_sync_region_taskwait, ompt_scope_begin, nullptr, &f.root, nullptr);
+  assert(consumer.sync.back().task == f.decoder.current().task->id);
+  assert(consumer.sync.back().parallel == ParallelId::Unknown && consumer.issues.size() == 1);
+  assert(consumer.sync.back().info.fidelity == Fidelity::Complete);
+  f.begin();
+  const auto current = f.decoder.current();
+  const auto team = current.parallel->id;
+  const auto id = current.task->id;
+  auto check = [&](ompt_data_t* parallel, ompt_data_t* task, ParallelId expectedTeam,
+                   TaskId expectedTask, Fidelity fidelity) {
+    auto before = consumer.issues.size();
+    consumer.sync.clear();
+    cb.ompt_callback_sync_region_wait(ompt_sync_region_barrier_implicit_parallel, ompt_scope_end,
+                                      parallel, task, nullptr);
+    assert(consumer.sync.size() == 1 && consumer.issues.size() == before + 1);
+    const auto& record = consumer.sync.front();
+    assert(record.task == expectedTask && record.parallel == expectedTeam);
+    assert(record.info.fidelity == fidelity && record.info.source == Callback::SyncRegionWait);
+    const auto& issue = consumer.lastIssue.value();
+    assert(issue.source == Callback::SyncRegionWait && issue.fidelity == fidelity);
+    assert(issue.problem == (fidelity == Fidelity::Invalid ? Problem::ConflictingContext :
+                                                            Problem::MissingContext));
+    assert(f.decoder.current().task == current.task && f.decoder.current().parallel == current.parallel);
+  };
+  ompt_data_t empty{}, foreign{};
+  foreign.ptr = &foreign;
+  check(&empty, &f.implicit, ParallelId::Unknown, id, Fidelity::Incomplete);
+  check(&foreign, &f.implicit, ParallelId::Unknown, id, Fidelity::Invalid);
+  check(&f.region, &f.root, team, TaskId::Unknown, Fidelity::Invalid);
+  check(&f.region, nullptr, team, TaskId::Unknown, Fidelity::Incomplete);
+  check(nullptr, &foreign, ParallelId::Unknown, TaskId::Unknown, Fidelity::Invalid);
+  check(nullptr, &empty, ParallelId::Unknown, TaskId::Unknown, Fidelity::Incomplete);
+  cb.ompt_callback_sync_region(ompt_sync_region_barrier_implicit_parallel, ompt_scope_begin,
+                               nullptr, &f.implicit, nullptr);
+  assert(consumer.sync.back().info.fidelity == Fidelity::Incomplete);
+  assert(consumer.sync.back().parallel == ParallelId::Unknown);
+  f.end();
+  f.finish();
+}
+
+void testBarrierContexts() {
+  Fixture f;
+  auto& cb = f.cb;
+  auto& consumer = f.consumer;
+  constexpr auto parallel = ompt_sync_region_barrier_implicit_parallel;
+  auto invalid = [&](ompt_sync_region_t kind, ompt_scope_endpoint_t endpoint,
+                     ompt_data_t* region, ompt_data_t* task) {
+    auto before = consumer.issues.size();
+    consumer.sync.clear();
+    cb.ompt_callback_sync_region(kind, endpoint, region, task, nullptr);
+    assert(consumer.issues.size() == before + 1 && consumer.sync.size() == 1);
+    assert(consumer.lastIssue->problem == Problem::ConflictingContext);
+    assert(consumer.lastIssue->source == Callback::SyncRegion);
+    assert(consumer.lastIssue->fidelity == Fidelity::Invalid);
+    assert(consumer.sync.back().info.fidelity == Fidelity::Invalid);
+  };
+  invalid(parallel, ompt_scope_begin, nullptr, &f.root);
+  f.begin();
+  invalid(ompt_sync_region_barrier_teams, ompt_scope_begin, &f.region, &f.implicit);
+  invalid(parallel, ompt_scope_end, &f.region, &f.implicit);
+  ompt_data_t empty{}, task{};
+  invalid(parallel, ompt_scope_end, &empty, &f.implicit);
+  cb.ompt_callback_task_create(&f.implicit, nullptr, &task, ompt_task_explicit, 0, nullptr);
+  cb.ompt_callback_task_schedule(&f.implicit, ompt_task_switch, &task);
+  invalid(parallel, ompt_scope_begin, &f.region, &task);
+  invalid(ompt_sync_region_barrier_implicit_workshare, ompt_scope_begin, &f.region, &task);
+  invalid(ompt_sync_region_barrier_explicit, ompt_scope_begin, &f.region, &task);
+  invalid(parallel, ompt_scope_end, nullptr, &task);
+  assert(consumer.sync.back().parallel == ParallelId::Unknown);
+  cb.ompt_callback_task_schedule(&task, ompt_task_complete, &f.implicit);
+  f.end();
+  f.finish();
 }
 
 void testRootAndMerged() {
@@ -315,12 +522,69 @@ void testLeague() {
   cb.ompt_callback_implicit_task(ompt_scope_end, nullptr, &inner, 2, 0, ompt_task_implicit);
   cb.ompt_callback_parallel_end(&nested, &initial, parallelFlags, nullptr);
   assert(f.decoder.current().parallel->id == id && f.decoder.current().task == initial.ptr);
+  auto barrier = [&](SyncPhase phase, ompt_scope_endpoint_t raw) {
+    const bool wait = phase == SyncPhase::Wait;
+    auto handler = wait ? cb.ompt_callback_sync_region_wait : cb.ompt_callback_sync_region;
+    handler(ompt_sync_region_barrier_teams, raw, raw == ompt_scope_begin ? &league : nullptr,
+            &initial, nullptr);
+    const auto& record = f.consumer.sync.back();
+    const auto& event = std::get<Barrier>(record.payload);
+    assert(record.info.source == (wait ? Callback::SyncRegionWait : Callback::SyncRegion));
+    assert(record.info.fidelity == Fidelity::Complete);
+    assert(record.parallel == id && record.task == f.decoder.current().task->id);
+    assert(event.kind == BarrierKind::Teams && event.phase == phase);
+    assert(event.endpoint == (raw == ompt_scope_begin ? Endpoint::Begin : Endpoint::End));
+  };
+  barrier(SyncPhase::Region, ompt_scope_begin);
+  barrier(SyncPhase::Wait, ompt_scope_begin);
+  barrier(SyncPhase::Wait, ompt_scope_end);
+  barrier(SyncPhase::Region, ompt_scope_end);
   cb.ompt_callback_implicit_task(ompt_scope_end, nullptr, &initial, 0, 0, ompt_task_initial);
   cb.ompt_callback_parallel_end(&league, &f.root, flags, nullptr);
   assert(!f.decoder.current().parallel && f.decoder.current().task == f.root.ptr);
   assert(f.decoder.statistics().regionsReclaimed == 1);
   f.finish();
   assert((f.consumer.issues == std::vector{Problem::IncompleteLifetime, Problem::IncompleteLifetime}));
+}
+
+void testLeagueReduction() {
+  Fixture f;
+  auto& cb = f.cb;
+  constexpr int flags = ompt_parallel_league | ompt_parallel_invoker_runtime;
+  constexpr int runtime = int(ompt_parallel_team | ompt_parallel_invoker_runtime);
+  ompt_data_t league{}, initial{}, team{}, inner{}, foreign{};
+  foreign.ptr = &foreign;
+  cb.ompt_callback_parallel_begin(&f.root, nullptr, &league, 1, flags, nullptr);
+  cb.ompt_callback_implicit_task(ompt_scope_begin, &league, &initial, 1, 0, ompt_task_initial);
+  auto id = f.decoder.current().parallel->id;
+  for (int invoker : {runtime, parallelFlags}) {
+    cb.ompt_callback_parallel_begin(&initial, nullptr, &team, 1, invoker, nullptr);
+    cb.ompt_callback_implicit_task(ompt_scope_begin, &team, &inner, 1, 0, ompt_task_implicit);
+    auto current = f.decoder.current();
+    auto check = [&](ompt_callback_sync_region_t handler, ompt_sync_region_t kind,
+                     ompt_data_t* region, bool valid) {
+      auto before = f.consumer.issues.size();
+      f.consumer.sync.clear();
+      handler(kind, ompt_scope_begin, region, &inner, nullptr);
+      assert(f.consumer.sync.size() == 1);
+      const auto& record = f.consumer.sync.front();
+      assert(record.task == current.task->id && f.decoder.current().parallel == current.parallel);
+      assert(record.parallel == (valid ? id : ParallelId::Unknown));
+      assert(record.info.fidelity == (valid ? Fidelity::Complete : Fidelity::Invalid));
+      assert(f.consumer.issues.size() == before + (valid ? 0 : 1));
+      if (!valid) assert(f.consumer.lastIssue->problem == Problem::ConflictingContext);
+    };
+    check(cb.ompt_callback_reduction, ompt_sync_region_reduction, &league, invoker == runtime);
+    check(cb.ompt_callback_sync_region, ompt_sync_region_barrier_implementation,
+          &league, invoker == runtime);
+    check(cb.ompt_callback_reduction, ompt_sync_region_reduction, &foreign, false);
+    check(cb.ompt_callback_sync_region, ompt_sync_region_taskwait, &league, false);
+    cb.ompt_callback_implicit_task(ompt_scope_end, nullptr, &inner, 1, 0, ompt_task_implicit);
+    cb.ompt_callback_parallel_end(&team, &initial, invoker, nullptr);
+  }
+  cb.ompt_callback_implicit_task(ompt_scope_end, nullptr, &initial, 0, 0, ompt_task_initial);
+  cb.ompt_callback_parallel_end(&league, &f.root, flags, nullptr);
+  f.finish();
 }
 
 void testTargetHelper() {
@@ -349,6 +613,14 @@ void testTargetHelper() {
     auto current = f.decoder.current();
     assert(current.task == target.ptr && current.task->schedulingParent == caller);
     assert(current.task->parallel == binding && current.parallel->id != binding);
+    cb.ompt_callback_sync_region(ompt_sync_region_taskwait, ompt_scope_begin, &team, &target, nullptr);
+    const auto& sync = f.consumer.sync.back();
+    assert(sync.task == current.task->id && sync.parallel == current.parallel->id);
+    assert(sync.info.fidelity == Fidelity::Complete);
+    cb.ompt_callback_sync_region(ompt_sync_region_taskwait, ompt_scope_end, &f.region, &target, nullptr);
+    const auto& conflict = f.consumer.sync.back();
+    assert(conflict.task == current.task->id && conflict.parallel == ParallelId::Unknown);
+    assert(conflict.info.fidelity == Fidelity::Invalid);
     cb.ompt_callback_task_schedule(&target, ompt_task_complete, &implicit);
     assert(f.decoder.current().task->id == caller && stats.regionsReclaimed == 1);
     cb.ompt_callback_implicit_task(ompt_scope_end, nullptr, &implicit, 1, 0, ompt_task_implicit);
@@ -364,7 +636,7 @@ void testTargetHelper() {
   helper.join();
   assert(stats.regionsReclaimed == 2 && f.consumer.data.visits == 1);
   f.finish();
-  assert((f.consumer.issues == std::vector{Problem::InvalidTransition}));
+  assert((f.consumer.issues == std::vector{Problem::InvalidTransition, Problem::ConflictingContext}));
 }
 
 void testParallelFlags() {
@@ -518,12 +790,17 @@ void testQueries() {
 int main() {
   testIdentity();
   testMigrationAndDelayedEnd();
+  testSynchronization();
+  testMalformedSync();
+  testSyncAssociations();
+  testBarrierContexts();
   testDetached();
   testRootAndMerged();
   testIncomplete();
   testNestedTasks();
   testDelegatedCreateAndDiscard();
   testLeague();
+  testLeagueReduction();
   testTargetHelper();
   testQueries();
   testParallelFlags();

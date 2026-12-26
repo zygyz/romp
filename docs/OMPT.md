@@ -52,7 +52,7 @@ The seven observed host IDs accounted for 20 invocations per process. No device 
 
 ## Decoder lifecycle checks
 
-Run `bash script/check-ompt-lifecycle.sh` on the VM. The [driver](../script/check-ompt-lifecycle.sh) writes logs in a new directory under `build/`. It compiles the [synthetic suite](../tests/openmp/lifecycle.cpp) and a [separate OMPT tool](../tests/openmp/lifecycle-tool.cpp). The seven lifecycle callbacks use the decoder. The other 30 still use counters. The driver requires a completion marker and a finalization summary from every process.
+Run `bash script/check-ompt-lifecycle.sh` on the VM. The [driver](../script/check-ompt-lifecycle.sh) writes logs in a new directory under `build/`. It compiles the [synthetic suite](../tests/openmp/lifecycle.cpp) and a [separate OMPT tool](../tests/openmp/lifecycle-tool.cpp). Seven lifecycle and three synchronization callbacks use the decoder. The other 27 use counters. The driver requires a completion marker and both synchronization and lifecycle summaries from every process.
 
 | Input | Check |
 | --- | --- |
@@ -69,6 +69,33 @@ Run `bash script/check-ompt-lifecycle.sh` on the VM. The [driver](../script/chec
 | [Smoke fixture](../tests/romp-smoke.c) | Check two-thread completion in both modes with the lifecycle tool. No binary rewriting or race analysis occurs. |
 
 The summary reports per-process synchronous probes, parallel regions, task creations, completion statuses, switches and peak retained task count. It also counts creations on behalf of another task (`delegated`), cancellations, never-started tasks discarded with a supplied next task, league initial tasks and probes on target helpers. The test checks allocation and reclamation totals at finalization. The million-task case exercises the memory cost of region ownership. The peak counts objects. A separate [peak RSS measurement](PROJECT_STATUS.md#phase-3-peak-resident-memory) compares the revised lifecycle tool against an empty probe with OMPT disabled. A native untied task may stay on one thread. Migration and late fulfillment have synthetic coverage in this driver.
+
+## Decoder synchronization checks
+
+The lifecycle driver includes Phase 4A. LLVM 19.1.7 returned `Always` for all three registrations in the [lifecycle tool](../tests/openmp/lifecycle-tool.cpp). Each thread tracks its executing regions from implicit task callbacks. A stack verifies that each wait occurs inside its matching region and that endpoints agree on source, kind, task and executing region. The `root-sync` fixture checks taskwait and taskgroup with two child tasks and no parallel region. The observer accepts an absent parallel context only with an empty region stack and an unbound task. The driver checks totals per fixture, including both smoke modes.
+
+The synthetic suite checks both endpoints of every barrier, taskwait and taskgroup for both phases, plus reduction begin and end. It verifies context IDs, code addresses, fidelity and diagnostics. A worker finishes its kind-9 wait and region after parallel end. Negative cases include a parallel barrier at the root, a teams barrier in an ordinary team, barriers in explicit tasks and a supplied parallel data word at kind-9 region end. League association tests reject user-created teams, unrelated pointers and taskwait callbacks.
+
+The [Phase 4A run](PROJECT_STATUS.md#phase-4a-validation) produced these completed pairs across 153 processes. The two deprecated barrier kinds (1 and 2) had synthetic coverage only.
+
+| LLVM synchronization kind | Region pairs | Wait pairs |
+| --- | ---: | ---: |
+| Explicit barrier (3) | 30 | 30 |
+| Implementation barrier (4) | 150 | 150 |
+| Taskwait (5) | 30 | 30 |
+| Taskgroup (6) | 40 | 40 |
+| Implicit workshare barrier (8) | 248 | 248 |
+| Implicit parallel barrier (9) | 2,032 | 2,032 |
+| Teams barrier (10) | 160 | 160 |
+
+The [reduction fixtures](../tests/openmp/lifecycle-cases.c) check the sum of 1 through 100 and the number of participating teams. The default method emitted zero reduction callbacks. All 110 observed reduction pairs came from `reduction` (kind 7), which carries no wait phase.
+
+| Input | `KMP_FORCE_REDUCTION=critical` pairs | `KMP_FORCE_REDUCTION=tree` pairs | Implementation barriers |
+| --- | ---: | ---: | --- |
+| `reduction` with parallel for | 30 | 20 | One per thread with tree |
+| `teams-reduction` with teams and teams distribute | 40 | 20 | One per team per construct with all three methods |
+
+LLVM 19 supplied the league for implementation barriers and reductions in the runtime teams. A separate `teams distribute parallel for` check with critical reduction named the league at reduction begin and the runtime team at end. The observer checks the supplied league against the enclosing region and pairs endpoints by executing team and task.
 
 ## Measured callbacks
 
