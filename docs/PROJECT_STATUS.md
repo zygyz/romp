@@ -1,5 +1,13 @@
 # ROMP project status
 
+## Two-agent workflow • 2026-12-26
+
+On `feature/two-agent-workflow` from fetched `develop` at `f4c1dacbddd191cddbcc07828a8524e6e17ea586`, the [documentation index](README.md) links the [manual workflow](AGENT_WORKFLOW.md) and [milestone formats](milestones/README.md). The four existing skills share these rules with the new [repair skill](../.agents/skills/romp-fix/SKILL.md). No historical milestone records were generated.
+
+**Local validation passed.** On the Debian 13 VM, the bundled skill-creator validator accepted all five skills. Codex CLI 0.180.0 returned all five enabled repository skills via `skills/list` with a temporary Codex home. Checked local links, paths and diff whitespace. A disposable clone with Git 2.47.3 confirmed that the candidate inventory detects tracked and untracked edits, mode changes and renames at the same HEAD and stays stable across review-only edits. Unrelated staged and unstaged diffs were preserved.
+
+**Next action** — maintainer review of the workflow diff. Walked through all 16 requested scenarios manually. Role boundaries rely on sequential sessions following instructions. Live two-session use and GitHub submission remain untested. No runtime or build changes, so native tests and benchmarks were skipped.
+
 ## Submission workflow • 2026-12-26
 
 The [submission skill](../.agents/skills/romp-submit/SKILL.md) requires a reproducible test plan in PR descriptions for changes that go beyond administrative work. The plan gives runnable commands, prerequisites, expected results and the checks actually run. Purely administrative PRs can summarize applicable checks briefly. Reviewed the documentation diff and verified the skill link and Git whitespace checks. [PR #37](https://github.com/zygyz/romp/pull/37) merged this update at `4630c39`.
@@ -8,9 +16,9 @@ The [submission skill](../.agents/skills/romp-submit/SKILL.md) requires a reprod
 
 **Phases 1–3 merged.** [PR #34](https://github.com/zygyz/romp/pull/34) merged Phases 1 and 2 at `ebca092`. [PR #35](https://github.com/zygyz/romp/pull/35) merged Phase 3 (`9b7e296`) at `8193bcd`, including four P1 and two P2 review fixes. The [seven lifecycle handlers](ARCHITECTURE.md#execution-contexts-and-lifetimes) now handle recursive taskloop creators, discarded task cancellation, league initial tasks and target execution on LLVM helper threads. Only a test tool installs these handlers. Legacy detector code, `checkAccess`, callback signatures and Dyninst argument order are unchanged. Stash `154c251` remains untouched.
 
-**Phase 4A review fixes ready for review.** On `feature/ompt-sync-decoding` from fetched `origin/develop` at `ceb21ce9214be6001013cbd464ee8988ddc1f0e5`, the lifecycle tool decodes `sync_region`, `sync_region_wait` and `reduction`. The [decoder](ARCHITECTURE.md#synchronization-decoding) now verifies league associations during teams reductions and diagnoses contradictory barrier contexts. The test observer accepts root taskwait and taskgroup. No detector or task reclamation changes.
+**Phase 4A merged.** [PR #39](https://github.com/zygyz/romp/pull/39) merged `feature/ompt-sync-decoding` (`7abf06b`, based on `ceb21ce9214be6001013cbd464ee8988ddc1f0e5`) at `f4c1dac`. The lifecycle tool decodes `sync_region`, `sync_region_wait` and `reduction`. The [decoder](ARCHITECTURE.md#synchronization-decoding) now verifies league associations during teams reductions and diagnoses contradictory barrier contexts. The test observer accepts root taskwait and taskgroup. No detector or task reclamation changes.
 
-**Next action** — review the three fixes. Investigate the two pre-existing lifecycle failures below separately. The [proposed Phase 4B](ROADMAP.md#p03-phase-4a--synchronization-decoding) covers worksharing, dispatch and masked regions. Diagnostic mode selection and output format remain open.
+**Open work** — investigate the two pre-existing lifecycle failures below separately. The [proposed Phase 4B](ROADMAP.md#p03-phase-4a--synchronization-decoding) covers worksharing, dispatch and masked regions. Diagnostic mode selection and output format remain open.
 
 ### Phase 4A validation
 

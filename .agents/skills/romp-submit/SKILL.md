@@ -7,6 +7,7 @@ description: Prepare reviewed ROMP changes for a GitHub pull request. Use for su
 
 Invocation alone requests preparation only. Read `docs/PROJECT_STATUS.md` first,
 then `AGENTS.md` and the relevant project guides. Follow `AGENTS.md` for policy.
+Use `docs/README.md` and `docs/AGENT_WORKFLOW.md` in the implementation session.
 
 ## A. Verify the submission
 
@@ -18,17 +19,33 @@ then `AGENTS.md` and the relevant project guides. Follow `AGENTS.md` for policy.
 - Compare the merge-base diff, every outgoing commit and proposed local changes
   with the approved scope. Check for unrelated changes, build artifacts, secrets,
   credentials and personal contact information. Never reproduce sensitive values.
-- Match review findings, build, test and regression evidence to the proposed changes.
-  Verify blocking findings are resolved and documentation matches the implementation.
+- Identify any milestone from branch, objective and baseline. Stop on ambiguity.
+  For substantial engineering work require the approved `DESIGN.md`. Verify
+  scope, interfaces, invariants and every acceptance criterion against it.
+  Include the design, concise `REVIEW.md` and relevant permanent guide updates.
+  Check the record history for missing findings or unauthorized state changes.
+- Reconstruct the candidate per the workflow, including relevant untracked files.
+  For milestones require a **No blocking findings** round in `REVIEW.md` covering
+  the entire current submission. For substantive changes outside milestones
+  require equivalent independent evidence. Stop on missing, partial or stale
+  review unless the maintainer explicitly grants a scoped review exception.
+  Record the exception and risks in the submission summary. Never infer an
+  exception from submission authorization.
+- Check every P0–P2 ID for reviewer verification or explicit maintainer acceptance
+  of that deferral. Disputes and proposed fixes do not clear blockers. Require
+  justification for deferred P3s. Match required build, test, regression and
+  benchmark evidence to the candidate. Verify documentation and acceptance
+  criteria even with a review exception.
   Report gaps and blockers. Stop for conflicts, unresolved blockers or missing
   required evidence. Suggest `romp-review` or `romp-handoff` if needed. Do not
   automatically invoke them, fix files, resolve conflicts or rebase.
 
 ## B. Confirm authority
 
-Show the proposed scope, exclusions, target and outstanding actions. Review approval
-alone grants no write permission. Require explicit maintainer authorization for each
-commit, push, PR creation or description edit. Accept clear authorization in the
+Show the proposed scope, exclusions, target and outstanding actions. Require final
+maintainer sign-off for this scope. Design approval, independent review and final
+sign-off alone grant no write permission. Require explicit maintainer authorization
+for each commit, push, PR creation or description edit. Accept clear authorization in the
 invocation. Pause before any unapproved action. Present scope changes for approval
 before including them. Never bypass protections, approve a PR or merge.
 
@@ -39,8 +56,10 @@ before including them. Never bypass protections, approve a PR or merge.
   untracked work. Stop before staging if unrelated entries are staged or approved
   and unrelated edits overlap. Never stash or reset to clear the way.
 - Stage only approved paths. Inspect the entire staged diff against the reviewed
-  changes. Stop on any mismatch. Commit with a descriptive message. Verify the SHA,
-  diff, author, co-authors and committer. Distinguish them from the authenticated pusher.
+  or explicitly excepted changes. Recheck scope and candidate contents before
+  each write, including retries. Stop on any mismatch. Commit with a descriptive
+  message. Verify the SHA, diff, author, co-authors and committer. Distinguish
+  them from the authenticated pusher.
 - Recheck the outgoing range. Push only the approved task branch to the same
   branch on the verified remote. Never force-push or push to `develop` or `master`.
   Confirm the remote head SHA matches the approved commit before proceeding.
