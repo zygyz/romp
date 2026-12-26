@@ -2,6 +2,8 @@
 
 #include "../Events/Types.h"
 
+#include <atomic>
+
 namespace romp::openmp {
 
 // The decoder owns the contexts. Only the metadata slot is consumer-writable.
@@ -20,7 +22,8 @@ struct TaskContext {
   std::optional<TaskFlags> flags = std::nullopt;
   ParallelId parallel = ParallelId::Unknown;
   TaskId creator = TaskId::Unknown;
-  TaskId schedulingParent = TaskId::Unknown;
+  // An untied task can acquire a different scheduling parent on resumption.
+  std::atomic<TaskId> schedulingParent{TaskId::Unknown};
   mutable Metadata* metadata = nullptr;
 };
 

@@ -52,3 +52,11 @@ Use the official [OpenMP 5.1 OMPT rules](https://www.openmp.org/spec-html/5.1/op
 1. **Runtime coverage.** At initialization the decoder reports each callback's [registration result](https://www.openmp.org/spec-html/5.2/openmpsu230.html) through ROMP types. Preserve errors, never, impossible, sometimes, sometimes paired and always. Pairing can be guaranteed even when entire occurrences are omitted.
 2. **Event fidelity.** The decoder reports `Complete`, `Recovered` (independently justified correction), `Incomplete` (known gaps) or `Invalid` (contradictory or unsafe input). Deliver trustworthy fields with their limitations. If no trustworthy event can be formed, issue a diagnostic. Summarize problems at finalization. A complete individual event cannot establish full runtime coverage.
 3. **Analysis validity.** Each consumer decides whether available evidence is sufficient to continue. Defer detector integration, label transformations, locksets, dependence graphs, access histories, happens-before rules and early termination policy. A performance consumer is a possible future extension.
+
+## 2026-12-26 • Reclaim explicit task storage by binding region
+
+Keep execution completion, decoder storage and consumer metadata lifetimes independent. LLVM 19.1.7 [reports completion before releasing task dependences](https://github.com/llvm/llvm-project/blob/llvmorg-19.1.7/openmp/runtime/src/kmp_tasking.cpp#L1078-L1096). A completion callback alone is insufficient evidence for deleting a decoder association. The [OpenMP execution model](https://www.openmp.org/spec-html/5.2/openmpse3.html) guarantees completion of tasks bound to a parallel region before the primary thread leaves its final implicit barrier.
+
+For P0.3, use direct tool data pointers, reference-counted regions and region-owned storage for explicit tasks. Close the runtime association at parallel end and wait for outstanding worker frames and callback references to drain. Keep the root scope and regions with insufficient evidence until finalization. Store creator and scheduling relationships as IDs to avoid ownership cycles. Consumers independently manage their metadata.
+
+This trades memory proportional to task creation within retained regions for a simple reclamation rule. Track live and retained counts separately. Revisit earlier reclamation after measuring task-heavy applications.

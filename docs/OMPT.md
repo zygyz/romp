@@ -1,6 +1,6 @@
 # LLVM 19 OMPT compatibility assessment
 
-**Scope** — Debian 13 CPU runtime, VM run of 2026-12-25. See [project status](PROJECT_STATUS.md) for the exact environment. The standalone diagnostic measures the public interface. The [decoder registration test](#decoder-registration-coverage) uses a separate tool. The ROMP column below comes from source inspection and a declaration check. No detector changes or detector verdicts are included.
+**Scope** — Debian 13 CPU runtime, VM runs of 2026-12-25 and 2026-12-26. See [project status](PROJECT_STATUS.md) for the exact environment. The standalone diagnostic measures the public interface. The [decoder registration test](#decoder-registration-coverage) uses a separate tool. The ROMP column below comes from source inspection and a declaration check. No detector changes or detector verdicts are included.
 
 ## Reproduce and read the traces
 
@@ -49,6 +49,26 @@ The [test tool](../tests/openmp/registration-tool.cpp) uses the same registratio
 | Target EMI | `target_map_emi` | 1 | Passed | Never | 0 |
 
 The seven observed host IDs accounted for 20 invocations per process. No device or target activity occurred. The handlers count invocations without decoding arguments. Registration results alone cannot establish event fidelity, pairing or offload behavior.
+
+## Decoder lifecycle checks
+
+Run `bash script/check-ompt-lifecycle.sh` on the VM. The [driver](../script/check-ompt-lifecycle.sh) writes logs in a new directory under `build/`. It compiles the [synthetic suite](../tests/openmp/lifecycle.cpp) and a [separate OMPT tool](../tests/openmp/lifecycle-tool.cpp). The seven lifecycle callbacks use the decoder. The other 30 still use counters. The driver requires a completion marker and a finalization summary from every process.
+
+| Input | Check |
+| --- | --- |
+| Synthetic sequences | Concurrent ID allocation and exhaustion, migrated untied task, delayed worker cleanup, nested parent completion, combined endpoint, early and late fulfillment, cancellation, merged tasks, root storage, taskwait completion, unavailable inquiries, recovery and contradictory associations. Check delegated creation, reject unrelated creators, incorrect or repeated cancellations, missing participants and foreign ordinary tasks. Hold a borrow across region closure during late fulfillment and target completion. |
+| Synthetic inquiry consistency | Vary task identity, the task's parallel association, rank, the separate parallel association and team size independently. Require matching probe and recovery diagnostics, no task allocation on contradiction, and successful recovery for consistent inquiries. Check absent, invalid and unavailable results. |
+| Synthetic parallel flags | Check both endpoints with valid, missing, conflicting and unrecognized bits. Assert raw flags, decoded fields, fidelity and reclamation. Check that missing participants cannot downgrade an invalid end to incomplete. |
+| [Nested fixture](../tests/ompt/fixture.c) | Restore the enclosing task after active and serialized regions. Check 192 regions and 482 or 546 application probes per process at two or four threads. |
+| Tasks fixture | Check 11 explicit tasks, 11 completions, 22 switches and 39 probes. |
+| [Task lifetime fixture](../tests/openmp/task-lifetimes.c) | Exercise nested children, untied and undeferred execution, early fulfillment, dependence chains and concurrent creation. Check 133 tasks plus the requested independent tasks and 137 probes. |
+| [Recursive taskloop](../tests/openmp/lifecycle-cases.c) | With grainsize 1 and 1,024 iterations, require a creator different from the current task at least once. Check all 1,024 probes and 1,087 or 1,055 creations with matching completions at two or four threads on this LLVM build. |
+| Cancelled taskgroup | Enable `OMP_CANCELLATION`. Require eight cancellations, at least one discarded task naming the caller as next, and a valid caller probe after the group. Scheduling can change the number discarded. |
+| Host teams | Run two leagues of two teams with thread limits 1 and 2. Check four league initial tasks, eight regions, four nested parallel probes and two restored root probes. |
+| Host target | Run `target nowait` with a mapped value and a taskwait. Verify the target executes on a different team, its scheduling parent differs from its creator, both probes match inquiries, and the task completes. No offload device is required or tested. |
+| [Smoke fixture](../tests/romp-smoke.c) | Check two-thread completion in both modes with the lifecycle tool. No binary rewriting or race analysis occurs. |
+
+The summary reports per-process synchronous probes, parallel regions, task creations, completion statuses, switches and peak retained task count. It also counts creations on behalf of another task (`delegated`), cancellations, never-started tasks discarded with a supplied next task, league initial tasks and probes on target helpers. The test checks allocation and reclamation totals at finalization. The million-task case exercises the memory cost of region ownership. The peak counts objects. A separate [peak RSS measurement](PROJECT_STATUS.md#phase-3-peak-resident-memory) compares the revised lifecycle tool against an empty probe with OMPT disabled. A native untied task may stay on one thread. Migration and late fulfillment have synthetic coverage in this driver.
 
 ## Measured callbacks
 

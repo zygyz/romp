@@ -1,20 +1,43 @@
 # ROMP project status
 
-## P0.3 • LLVM 19 OMPT event decoding • 2026-12-25
+## P0.3 • LLVM 19 OMPT event decoding • 2026-12-26
 
-**Phase 2 implemented for review** on `fix/llvm19-ompt-callbacks` at fetched `origin/develop` `79bda007ca7740dd9bca4059922c0fd5c0328bde`. The [C++17 interface](ARCHITECTURE.md#openmp-consumer-interface) and registration layer implement the first two phases of the [approved design](DECISIONS.md#2026-12-25--separate-openmp-event-decoding-from-analysis). The legacy detector, OMPT entry points, `checkAccess` and instrumentation are unchanged. Leave the superseded attempt in stash `154c251`.
+**Phase 3 revised after review** on `feature/ompt-context-lifetimes` at fetched `origin/develop` `ebca09293660e0f1c64377097e39e507365e62dd`. [PR #34](https://github.com/zygyz/romp/pull/34) merged Phases 1 and 2. The [seven lifecycle handlers](ARCHITECTURE.md#execution-contexts-and-lifetimes) now handle recursive taskloop creators, discarded task cancellation, league initial tasks and target execution on LLVM helper threads. Only a test tool installs these handlers. Legacy detector code, `checkAccess`, callback signatures and Dyninst argument order are unchanged. Stash `154c251` remains untouched.
+
+**Next action** — review the four P1 and two P2 fixes together. Phase 4 covers semantic decoding of the remaining callback families. Continue tracking registration, synthetic and observed coverage separately. The diagnostic consumer and integration validation follow. Diagnostic mode selection and output format remain open.
+
+### Phase 3 validation
+
+On the Debian 13.8 Google Cloud VM with the unpatched LLVM 19.1.7 and library dependencies recorded below, ran `bash script/check-ompt-lifecycle.sh`. [Fixture and check details](OMPT.md#decoder-lifecycle-checks). Latest native logs are in `build/ompt-lifecycle.JPiL6D9w/`. The P2 review reproductions, regression logs and sanitizer build script are in `build/p03-fidelity.hLmgEnDi/`. Earlier P1 logs are in `build/p03-fixes.qq7zSs5O/`.
+
+- **Both P2 regressions reproduced and resolved.** The original review harness confirmed a contradictory creator recovery and complete fidelity for conflicting flags. Both new synthetic checks failed before the fixes. Probes and creator recovery now share a consistency check. Rejected recovery leaves the task slot empty. Parallel begin and end preserve valid fields, diagnose raw flags and distinguish incomplete information from invalid combinations. The review harness and extended synthetic suite confirmed both fixes. These malformed inputs were injected synthetically.
+
+- **Four review regressions reproduced and resolved.** With two threads the original four review cases failed 20/20 times before the fixes and passed 20/20 afterward. Both controls passed 20/20 each with the independent diagnostic or OMPT disabled. All four new probe fixtures also failed against the original lifecycle tool. During development they passed 50 trials each at two and four threads with cancellation enabled (400 processes).
+- **Synthetic and 73 native processes passed.** Clang++ 19 with `-std=c++17 -O2 -pedantic -IRompLib -pthread` and `-shared -fPIC` for the tool. Clang 19 with `-std=c11 -O0 -fopenmp=libomp`. Both used `-g -Wall -Wextra -Werror`. Five trials each of nested, tasks, 1,000 independent tasks and the four new cases at two and four threads, both two-thread smoke modes and one four-thread million-task run. Dynamic teams disabled, maximum active levels 2, tool enabled, cancellation enabled only for the taskgroup case. Across all runs, 17,367 probes, 2,074 parallel regions, 1,022,373 task creations, 1,022,293 completions and 80 cancellations. The observer counted 10,415 creations on behalf of another task, 64 discarded tasks, 40 league initial tasks and 10 target helper probes. All tracked allocation and reclamation totals matched at finalization.
+- **Memory tradeoff.** The large run completed 1,000,133 explicit tasks and retained up to 1,000,000 task records. Storage grows with tasks created in live regions. Root and uncertain associations can persist until finalization. See the peak memory measurements below. Detector performance remains unmeasured.
+- **Sanitizers.** G++ 14.2.0 with `-std=c++17 -O1 -g -Wall -Wextra -Werror -pedantic -IRompLib -idirafter /usr/lib/llvm-19/lib/clang/19/include -pthread -fno-omit-frame-pointer`. With `-fsanitize=address,undefined` the synthetic suite, all four new fixtures and the 1,000-task stress fixture passed. Native runs used four threads, dynamic teams disabled, maximum active levels 2 and cancellation enabled. Each used a Clang 19 C object linked by G++ against LLVM 19 libomp with a sanitized shared test tool. All six checks passed with leak detection outside the sandbox tracer, which prevented leak checks in the earlier run.
+- **Native ThreadSanitizer inconclusive.** The synthetic suite passed with `-fsanitize=thread`. The pre-fix native stress test stopped at a mutex initialization/lock report inside `libomp.so.5` (offsets `0xbc761` and `0xc0048`, exit 66). The same report occurred in three controls linked without the decoder using an empty probe and `OMP_TOOL=disabled`. No suppression was applied. Native race freedom remains unverified.
+- **Regression checks passed.** Phase 1 interface and Phase 2 registration scripts, the independent diagnostic (80/80 processes and 7,310 paired probes), Release library-only build and export check passed. The legacy kind-9 failure below is unchanged. Dyninst is absent. Instrumented verdicts and physical device execution remain untested. The host target fixture tests lifecycle callbacks only.
+
+### Phase 3 peak resident memory
+
+After the P1 fixes on the same VM, measured the [task lifetime fixture](../tests/openmp/task-lifetimes.c) with GNU `/usr/bin/time -f %M` in KiB. Each row uses five pairs of fresh processes in alternating order, four threads, dynamic teams disabled and maximum active levels 2. Both modes used byte-identical copies of the Clang 19 `stress` executable from `build/ompt-lifecycle.K3PkQ1J5/`. The baseline loaded an empty C `probe` in place of `tool.so` with `OMP_TOOL=disabled`. The enabled run loaded the revised lifecycle tool. All 30 processes passed the fixture checks. The extra column subtracts the two medians.
+
+| Independent tasks | Baseline peak RSS | Lifecycle peak RSS | Extra peak RSS |
+| ---: | ---: | ---: | ---: |
+| 100,000 | 3.60 MiB | 17.64 MiB | 14.04 MiB |
+| 500,000 | 3.55 MiB | 64.15 MiB | 60.60 MiB |
+| 1,000,000 | 3.53 MiB | 123.17 MiB | 119.64 MiB |
+
+For one million independent tasks, paired differences ranged from 119.44 to 119.79 MiB. The difference of medians was 122,516 KiB, about 125 bytes per retained task including runtime, tool and allocation overhead. Each run also executed 133 setup tasks. The test excludes detector metadata, access histories and binary rewriting. Local measurements and the rerun script are in `build/p03-fixes.qq7zSs5O/rss/`. The pre-fix comparison measured 119.70 MiB extra at one million tasks (`build/p03-rss.BMe5eRyN/`).
 
 ### Phase 2 validation
 
-The [registration layer](ARCHITECTURE.md#ompt-callback-registration) reports one capability for each of 37 callbacks. `NotAttempted` distinguishes missing entry points or handlers from an unrecognized runtime result (`Unknown`). Only test code supplies handlers so far. All checks below used the same Debian 13.8 VM and unpatched LLVM 19.1.7 packages as Phase 1.
+The [registration layer](ARCHITECTURE.md#ompt-callback-registration) reports one capability for each of 37 callbacks. `NotAttempted` distinguishes missing entry points or handlers from an unrecognized runtime result (`Unknown`). All checks below used the same Debian 13.8 VM and unpatched LLVM 19.1.7 packages as Phase 1.
 
 - **Synthetic registration passed.** `bash script/check-ompt-registration.sh` used Clang++ 19 with `-std=c++17 -O2 -g -Wall -Wextra -Werror -pedantic -IRompLib`. All IDs passed the seven result cases and the suite checked null lookup, missing setter and missing handler paths. Separate negative compiles rejected a mismatched callback pointer and duplicate identity mapping. G++ 14.2.0 passed the synthetic suite with the Phase 1 sanitizer flags plus `-idirafter /usr/lib/llvm-19/lib/clang/19/include`, `ASAN_OPTIONS=detect_leaks=0` and `UBSAN_OPTIONS=halt_on_error=1`. A second run outside the sandbox tracer passed with leak detection enabled.
 - **Runtime registration passed.** The script built a test tool with `-shared -fPIC` and the smoke program with the C flags below. Ran both uninstrumented modes with `OMP_NUM_THREADS=2`, `OMP_DYNAMIC=FALSE`, `OMP_TOOL=enabled` and `OMP_TOOL_LIBRARIES` pointing to that tool. Both processes and 20 additional runs per mode produced the same [registration and invocation counts](OMPT.md#decoder-registration-coverage). LLVM returned Always for 34 IDs and Never for device unload and both target map variants. Seven host IDs fired. Device and target events remain unobserved.
 - **Regression checks passed.** The Phase 1 interface test, Release library-only build and export check passed. The independent diagnostic passed 80/80 processes and 7,310 paired probes under the settings below. Logs are in `build/ompt-registration.Jp0WibRp/` and `build/p03-phase2.3rm3NGTd/`. The test tool performs no race analysis. The known legacy callback failure and missing Dyninst remain unresolved. No detector performance path changed.
-
-**Next action** — review Phase 2, then implement runtime context associations, stable ID assignment and lifetime management. Semantic decoding, the diagnostic consumer and integration validation follow. Diagnostic mode selection and output format remain open.
-
-**Remaining validation** — extend the [coverage matrix](OMPT.md#decoder-registration-coverage) with synthetic decoding and observed payloads. Exercise unknown kinds, malformed payloads and unavailable inquiries. Check real fixtures for identities, scheduling, lifetimes, guaranteed endpoint pairs, payloads and inquiry consistency. Record device coverage gaps explicitly.
 
 ### Phase 1 validation
 
