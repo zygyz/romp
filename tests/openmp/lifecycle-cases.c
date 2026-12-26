@@ -40,6 +40,36 @@ static void cancelGroup(void) {
   }
 }
 
+static void reduction(void) {
+  int sum = 0;
+#pragma omp parallel for reduction(+ : sum)
+  for (int i = 1; i <= 100; ++i) sum += i;
+  if (sum != 5050) abort();
+}
+
+static void teamsReduction(void) {
+  int count = 0, sum = 0;
+#pragma omp teams num_teams(2) thread_limit(2) reduction(+ : count)
+  { ++count; }
+#pragma omp teams distribute num_teams(2) thread_limit(2) reduction(+ : sum)
+  for (int i = 1; i <= 100; ++i) sum += i;
+  if (count != 2 || sum != 5050) abort();
+}
+
+static void rootSync(void) {
+  int value = 0;
+#pragma omp task shared(value)
+  { ++value; }
+#pragma omp taskwait
+  if (value != 1) abort();
+#pragma omp taskgroup
+  {
+#pragma omp task shared(value)
+    { ++value; }
+  }
+  if (value != 2) abort();
+}
+
 static void hostTeams(void) {
 #pragma omp teams num_teams(2) thread_limit(1)
   {}
@@ -72,6 +102,9 @@ int main(int argc, char **argv) {
   if (argc != 2) return 2;
   if (!strcmp(argv[1], "taskloop")) recursiveTaskloop();
   else if (!strcmp(argv[1], "cancel")) cancelGroup();
+  else if (!strcmp(argv[1], "reduction")) reduction();
+  else if (!strcmp(argv[1], "teams-reduction")) teamsReduction();
+  else if (!strcmp(argv[1], "root-sync")) rootSync();
   else if (!strcmp(argv[1], "teams")) hostTeams();
   else if (!strcmp(argv[1], "target")) targetNowait();
   else return 2;

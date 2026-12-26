@@ -8,7 +8,28 @@ The [submission skill](../.agents/skills/romp-submit/SKILL.md) requires a reprod
 
 **Phases 1–3 merged.** [PR #34](https://github.com/zygyz/romp/pull/34) merged Phases 1 and 2 at `ebca092`. [PR #35](https://github.com/zygyz/romp/pull/35) merged Phase 3 (`9b7e296`) at `8193bcd`, including four P1 and two P2 review fixes. The [seven lifecycle handlers](ARCHITECTURE.md#execution-contexts-and-lifetimes) now handle recursive taskloop creators, discarded task cancellation, league initial tasks and target execution on LLVM helper threads. Only a test tool installs these handlers. Legacy detector code, `checkAccess`, callback signatures and Dyninst argument order are unchanged. Stash `154c251` remains untouched.
 
-**Next action** — start [Phase 4A synchronization decoding](ROADMAP.md#p03-phase-4a--synchronization-decoding) on `feature/ompt-sync-decoding` from updated `develop`. Of the 30 callbacks still using counters in the lifecycle tool, begin with `sync_region`, `sync_region_wait` and `reduction`. First add a regression for an implicit parallel barrier (kind 9) ending with null parallel data. Diagnostic mode selection and output format remain open.
+**Phase 4A review fixes ready for review.** On `feature/ompt-sync-decoding` from fetched `origin/develop` at `ceb21ce9214be6001013cbd464ee8988ddc1f0e5`, the lifecycle tool decodes `sync_region`, `sync_region_wait` and `reduction`. The [decoder](ARCHITECTURE.md#synchronization-decoding) now verifies league associations during teams reductions and diagnoses contradictory barrier contexts. The test observer accepts root taskwait and taskgroup. No detector or task reclamation changes.
+
+**Next action** — review the three fixes. Investigate the two pre-existing lifecycle failures below separately. The [proposed Phase 4B](ROADMAP.md#p03-phase-4a--synchronization-decoding) covers worksharing, dispatch and masked regions. Diagnostic mode selection and output format remain open.
+
+### Phase 4A validation
+
+On the Debian 13.8 x86-64 Google Cloud VM with the unpatched LLVM 19.1.7 packages and Phase 3 compile flags below, ran these commands from the checkout root. The [synchronization checks](OMPT.md#decoder-synchronization-checks) extend the lifecycle driver. The original Phase 3 thread settings apply, with additional critical and tree reduction runs.
+
+| Command | Result |
+| --- | --- |
+| `bash script/check-openmp-events.sh` | Interface passed. |
+| `bash script/check-ompt-registration.sh` | Synthetic registration and both two-thread smoke modes passed. |
+| `bash script/check-ompt-lifecycle.sh` | Synthetic checks and 153/153 native processes passed. Five trials at two and four threads for each of 15 inputs, both two-thread smoke modes and the four-thread million-task run. Verified 2,690 synchronization region pairs, 2,690 wait pairs and 110 reduction pairs. |
+| `bash script/check-ompt.sh` | Independent diagnostic passed 80/80 processes with 7,310 paired probes. |
+
+**Review regressions.** The new root and teams fixtures aborted with the reviewed tool. The synthetic suite also failed on the root parallel barrier. The original review cases now pass 60/60 teams reductions and 20/20 root waits and groups, previously all aborted. All 50 controls passed. The same 130 runs passed with the base tool and with OMPT disabled. The four malformed barrier cases now each produce one diagnostic and invalid fidelity. The delayed worker still retains matching task and region IDs after parallel end. An extra four-thread `teams distribute parallel for` reduction passed five runs each with default, critical and tree methods.
+
+VM logs are in `build/ompt-lifecycle.cCa1zIfD/`, `build/ompt-registration.QgbynbN0/` and `build/phase4a-review-fixes.KwmdP8O1/` (also `ROMP_CHECK_ROOT`). Original review inputs are in `build/review-4a.Z95P9drC/`. The Release library-only build and export check passed with existing warnings. G++ 14.2.0 with the Phase 3 address and undefined behavior sanitizer flags passed the synthetic suite with leak detection outside the sandbox tracer. Detector benchmarks were skipped because only the test tool uses these handlers. Missing Dyninst and the [legacy kind-9 failure](#legacy-baseline-at-33da587) still block instrumented verdicts.
+
+**Delayed implicit task rank mismatch.** A four-thread parallel region followed by `teams num_teams(2) thread_limit(2)` with both bodies empty aborted 5/5 times on both the base and revised tools. The same issue occurred with reductions. LLVM 19 reported index 1 at delayed implicit task end for workers that entered with index 2 or 3. The task associations still matched. The existing rank check reports `ConflictingContext` and leaves the frame open. See `transition.c` and `transitions.trace` in the review fixes directory. Used the lifecycle C flags, four threads and the driver's environment.
+
+**Intermittent target failure.** During development `cases-target-4-4.log` in `build/ompt-lifecycle.ihGzxY9v/` reported `IncompleteLifetime` at finalization. Alternating 150 four-thread `cases target` runs per build with the driver's environment reproduced it twice with the pre-Phase 4A tool (`OmW6DD3O`) and twice with the development tool (`ihGzxY9v`). A temporary diagnostic build found one initial thread with one frame still present in both failures across 250 further runs. The cause remains unresolved. The driver still fails on any lifecycle diagnostic.
 
 ### Phase 4A baseline
 
@@ -21,7 +42,7 @@ All four checks **passed** on clean `develop` at `4630c390a05047ce6ec4c370263e70
 | `bash script/check-ompt-lifecycle.sh` | Synthetic checks and 73/73 native processes passed, including the four-thread million-task fixture. |
 | `bash script/check-ompt.sh` | Independent diagnostic passed 80/80 traces at two and four threads with 7,310 paired probes. |
 
-Local logs are in `build/ompt-lifecycle.OmW6DD3O/` and `build/develop-review.SI9PV6HI/` (the diagnostic used this directory as `ROMP_CHECK_ROOT`). Phase 4A tests were **not run** because the handlers are pending. The [Phase 3 RSS measurements](#phase-3-peak-resident-memory) predate this rerun. Instrumented verdicts remain **blocked** by missing Dyninst and the [legacy kind-9 failure](#legacy-baseline-at-33da587).
+Local baseline logs are in `build/ompt-lifecycle.OmW6DD3O/` and `build/develop-review.SI9PV6HI/` (the diagnostic used this directory as `ROMP_CHECK_ROOT`). The [Phase 3 RSS measurements](#phase-3-peak-resident-memory) predate this rerun.
 
 ### Phase 3 validation
 

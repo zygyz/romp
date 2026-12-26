@@ -38,7 +38,7 @@ Run `bash script/check-openmp-events.sh` from the checkout root. It compiles eac
 
 During initialization, `registerCallbacks` reports one capability per identity. It preserves the six [registration outcomes](https://www.openmp.org/spec-html/5.2/openmpsu230.html) and reports an unrecognized result as `Unknown` with its raw value in a diagnostic. A missing lookup or setter produces one diagnostic and marks every registration `NotAttempted`. A missing handler skips only that ID and generates a diagnostic because [passing null disables a callback](https://www.openmp.org/spec-html/5.1/openmpsu215.html). The consumer determines whether the reported coverage is sufficient.
 
-The [registration test tool](../tests/openmp/registration-tool.cpp) counts invocations for the [registration matrix](OMPT.md#decoder-registration-coverage). The [lifecycle test tool](../tests/openmp/lifecycle-tool.cpp) replaces seven of those handlers. Production initialization and the detector are unchanged.
+The [registration test tool](../tests/openmp/registration-tool.cpp) counts invocations for the [registration matrix](OMPT.md#decoder-registration-coverage). The [lifecycle test tool](../tests/openmp/lifecycle-tool.cpp) replaces ten of those handlers with lifecycle and synchronization decoding.
 
 ### Execution contexts and lifetimes
 
@@ -68,6 +68,16 @@ The [LLVM 19 lifecycle fixtures](OMPT.md#decoder-lifecycle-checks) exercise four
 [Inquiries](../RompLib/OpenMP/Decoder/OMPT/Inquiries.h) distinguishes missing entry points, absent levels, unavailable information, success and unexpected results. Only result 2 permits reading outputs. Synchronous probes and creator recovery share the same consistency checks. Compare the current task, both parallel associations, rank and team size against maintained execution. The root initial task has callback index 1 and inquiry rank 0 in a team of one. A missing or unavailable parallel inquiry contributes no output fields. A contradictory result produces `InquiryMismatch` and prevents recovery without assigning a task ID.
 
 For both parallel endpoints, conflicting team and league bits or conflicting invoker bits produce `Invalid` fidelity. A missing category or unrecognized bits produce `Incomplete` fidelity unless a conflict is present. The decoder preserves independently decoded fields and reports the raw flags in a `MalformedPayload` diagnostic. Closing a region with incomplete lifetime evidence preserves an `Invalid` event verdict.
+
+### Synchronization decoding
+
+[LifecycleCallbacks](../RompLib/OpenMP/Decoder/OMPT/LifecycleCallbacks.h) binds the shared OMPT signature separately for `sync_region`, `sync_region_wait` and `reduction`. It preserves the callback identity, begin or end endpoint and optional return address. Region and wait callbacks distinguish seven barrier kinds, taskwait and taskgroup. Only the reduction callback accepts the reduction kind. Unknown kinds or endpoints, combined endpoints and incompatible source/kind pairs yield an invalid diagnostic with the raw value and no event.
+
+[ContextManager](../RompLib/OpenMP/Decoder/Context/ContextManager.h) compares runtime associations with the current task and executing frame, which holds both region and task storage through delivery. A matching task in the root scope can have no parallel context. With a frame, missing associations yield `Incomplete` and contradictions yield `Invalid`. The event and diagnostic omit unresolved contexts. Without a frame the consumer receives only a diagnostic.
+
+Final parallel and teams barriers require the frame's own implicit or league initial task and the corresponding team or league. At a final parallel barrier, parallel data must be null at region end and may be null at either wait endpoint. LLVM 19 also supplied null at both end callbacks for teams barriers. The matching task and retained frame establish the region even after parallel end. These events are `Complete`. A supplied empty word is distinct from a null argument. See the [OpenMP 5.2 callback arguments, §19.5.2.13](https://www.openmp.org/spec-html/5.2/openmpsu232.html) and [LLVM 19 checks](OMPT.md#decoder-synchronization-checks).
+
+During a teams reduction or its implementation barrier, LLVM 19 can supply the enclosing league while the primary executes in a runtime team. On a parallel association mismatch, the decoder checks the immediately enclosing frame, league pointer and encountering task. Only this verified case exposes the league in `context.parallel` while `context.task->parallel` retains the executing team's ID. The current frame stays unchanged.
 
 ### Historical reference only
 

@@ -6,6 +6,7 @@
 
 #include <memory>
 #include <mutex>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -94,6 +95,52 @@ public:
   void problem(ThreadState* thread, Callback source, Problem issue,
                std::optional<std::uint64_t> raw = std::nullopt) const {
     sink.diagnostic(current(thread), {issue, Fidelity::Invalid, source, raw});
+  }
+
+  template <typename Event>
+  void synchronize(ThreadState* thread, void* task, void* parallel, bool hasParallelData,
+                   EventInfo info, const Event& event) const {
+    auto* frame = thread ? thread->top() : nullptr;
+    if (!frame) return problem(thread, info.source, Problem::MissingContext);
+
+    // The frame retains both the executing region and any foreign task
+    // owner throughout synchronous delivery, even after parallel end.
+    auto context = current(thread);
+    if (task != frame->current) context.task = nullptr;
+    bool conflict = task && !context.task;
+    bool retained = false;
+    bool allowLeague = std::is_same_v<Event, Reduction>;
+    if constexpr (std::is_same_v<Event, Barrier>) {
+      allowLeague = event.kind == BarrierKind::Implementation;
+      const bool parallelBarrier = event.kind == BarrierKind::ImplicitParallel;
+      const bool teamsBarrier = event.kind == BarrierKind::Teams;
+      if (frame->current != &frame->implicit && event.kind != BarrierKind::Implementation &&
+          event.kind != BarrierKind::Generic)
+        conflict = true;
+      if (parallelBarrier || teamsBarrier) {
+        const auto required = parallelBarrier ? ParallelKind::Team : ParallelKind::League;
+        if (!context.parallel || context.parallel->kind != required) conflict = true;
+        // OpenMP 5.2 §19.5.2.13 requires null at parallel barrier region end
+        // and permits it at either wait endpoint. LLVM clears both teams barrier ends.
+        const bool end = event.endpoint == Endpoint::End;
+        if (parallelBarrier && event.phase == SyncPhase::Region && end && hasParallelData)
+          conflict = true;
+        retained = !hasParallelData && !conflict && context.task &&
+                   (end || (parallelBarrier && event.phase == SyncPhase::Wait));
+      }
+    }
+    const auto* expected = context.parallel ? frame->region.get() : nullptr;
+    if (parallel != expected && !retained) {
+      context.parallel = parallel && allowLeague && context.task == &frame->implicit
+                           ? enclosingLeague(*thread, parallel) : nullptr;
+      if (parallel && !context.parallel) conflict = true;
+    }
+    if (conflict || !context.task || (expected && !context.parallel)) {
+      info.fidelity = conflict ? Fidelity::Invalid : Fidelity::Incomplete;
+      sink.diagnostic(context, {conflict ? Problem::ConflictingContext : Problem::MissingContext,
+                                info.fidelity, info.source});
+    }
+    sink.event(context, info, event);
   }
 
   void threadBegin(ThreadState*& thread, void*& slot, ThreadKind kind) {
@@ -278,6 +325,20 @@ public:
   }
 
 private:
+  // LLVM 19 can name the league during a reduction or its implementation
+  // barrier on the primary of a runtime team directly inside that league.
+  static const Team* enclosingLeague(const ThreadState& thread, const void* parallel) {
+    const auto& frame = *thread.top();
+    const auto& team = frame.region->team;
+    if (team.kind != ParallelKind::Team || team.invoker != Invoker::Runtime ||
+        frame.index != 0 || thread.stack.size() < 2) return nullptr;
+    const auto& parent = *thread.stack[thread.stack.size() - 2];
+    if (parent.region.get() != parallel || parent.region->team.kind != ParallelKind::League ||
+        parent.current != &parent.implicit || parent.current->id != team.encounteringTask)
+      return nullptr;
+    return parent.region->context();
+  }
+
   static void popImplicit(ThreadState* thread, void*& slot) {
     slot = nullptr;
     thread->stack.pop_back();
