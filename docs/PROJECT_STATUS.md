@@ -1,5 +1,9 @@
 # ROMP project status
 
+## Submission workflow • 2026-12-26
+
+The [submission skill](../.agents/skills/romp-submit/SKILL.md) requires a reproducible test plan in PR descriptions for changes that go beyond administrative work. The plan gives runnable commands, prerequisites, expected results and the checks actually run. Purely administrative PRs can summarize applicable checks briefly. Reviewed the documentation diff and verified the skill link and Git whitespace checks. The update is ready for review on `docs/romp-submit-test-plan`.
+
 ## P0.3 • LLVM 19 OMPT event decoding • 2026-12-26
 
 **Phase 3 revised after review** on `feature/ompt-context-lifetimes` at fetched `origin/develop` `ebca09293660e0f1c64377097e39e507365e62dd`. [PR #34](https://github.com/zygyz/romp/pull/34) merged Phases 1 and 2. The [seven lifecycle handlers](ARCHITECTURE.md#execution-contexts-and-lifetimes) now handle recursive taskloop creators, discarded task cancellation, league initial tasks and target execution on LLVM helper threads. Only a test tool installs these handlers. Legacy detector code, `checkAccess`, callback signatures and Dyninst argument order are unchanged. Stash `154c251` remains untouched.
