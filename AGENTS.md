@@ -5,8 +5,8 @@
 - Read [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) first. Check `git status --short` and preserve existing work.
 - Develop, build, debug, test and benchmark ROMP directly on the Google Cloud VM. Use the Mac for remote access and review only. If VM access is unavailable, report the blocker before starting development.
 - Implement the requested scope using design decisions the user shares from ChatGPT. [ARCHITECTURE.md](docs/ARCHITECTURE.md) describes current behavior. [DECISIONS.md](docs/DECISIONS.md) records agreed decisions. [ROADMAP.md](docs/ROADMAP.md) lists proposals.
-- After meaningful work, update `docs/PROJECT_STATUS.md` with changes, test results, unresolved issues and the next step. Remove stale notes.
-- Show changes for review and await approval before committing, pushing or merging.
+- After meaningful work, the implementer updates `docs/PROJECT_STATUS.md` with changes, test results, unresolved issues and the next step. Remove stale notes.
+- Show changes for review. Require final maintainer sign-off and explicit authorization for each commit, push, PR creation or edit, and merge. Design approval and independent review grant no write authority.
 
 ## Git branching and repository workflow
 
@@ -16,7 +16,7 @@
 - `fix/<name>`: bug fixes and correctness improvements.
 - `docs/<name>`: standalone documentation changes.
 
-Before starting a task, check the current branch and working tree, fetch remote updates, and create a task branch from up-to-date `develop`. Preserve existing work; report conflicts or blockers rather than discarding changes. Merge task branches into `develop` after review and validation. Merge `develop` into `master` only at user-approved stable milestones.
+Before starting a new task, check the current branch and working tree, fetch remote updates, and create a task branch from up-to-date `develop`. Resume and review existing work on its task branch. Preserve existing work and report conflicts or blockers. Merge task branches into `develop` after review and validation. Merge `develop` into `master` only at user-approved stable milestones.
 
 Preserve the original research implementation with an annotated `pre-modernization` tag after verifying the intended baseline revision and obtaining user approval. Keep `master` as the public-facing default branch.
 
@@ -26,7 +26,9 @@ Obtain user approval before committing, pushing or merging. Do not force-push sh
 
 Keep `AGENTS.md` and `README.md` at the repository root. Maintain the project guides in `docs/`. The latest merged versions on `develop` are the single source of truth for active development and coordination between ChatGPT and Codex.
 
-- Read the project guides before substantial work; follow the documentation in the current task branch while keeping it consistent with `develop`.
+- Use the [documentation index](docs/README.md) after project status. Read the project guides before substantial work and keep task branch documentation consistent with `develop`.
+- Follow the [two-agent workflow](docs/AGENT_WORKFLOW.md) sequentially in one worktree. For substantial engineering milestones the implementer owns code, tests, `docs/milestones/<id>/DESIGN.md` and responses in `REVIEW.md` from first review onward. Obtain explicit maintainer approval before implementing a design or material revision.
+- The independent reviewer may write only findings, verification and review decisions in `REVIEW.md` unless separately authorized. Only the reviewer verifies resolutions. Only the maintainer approves blocking deferrals and exceptions.
 - Include implementation-related documentation updates in the same task branch and pull request as the code changes.
 - Use a `docs/<name>` branch from `develop` for standalone documentation changes.
 - Propagate documentation to `master` through approved milestone merges. Do not maintain independent copies manually.

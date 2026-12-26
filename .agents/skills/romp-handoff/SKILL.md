@@ -1,12 +1,15 @@
 ---
 name: romp-handoff
-description: Prepare a ROMP session handoff when the user wants to record engineering progress, refresh project status, or leave reproducible next steps for a new session.
+description: Record ROMP progress, refresh project status, prepare a milestone for independent review or leave reproducible next steps for another session.
 ---
 
 # Hand off ROMP work
 
 Read `docs/PROJECT_STATUS.md` first and run `git status --short --branch --untracked-files=all`.
 Follow `AGENTS.md` for repository policy, authorship and documentation boundaries.
+Use `docs/README.md` and `docs/AGENT_WORKFLOW.md` as the implementer. Identify
+the branch and any applicable milestone. Stop on ambiguity. Read any matching
+`DESIGN.md` and `REVIEW.md` before editing. Keep routine handoffs lightweight.
 
 ## Reconstruct the work
 
@@ -24,6 +27,22 @@ Follow `AGENTS.md` for repository policy, authorship and documentation boundarie
 - Mark each check **passed** or **failed** against its expected result, **not run**
   if skipped, or **blocked** if a prerequisite prevented verification. Give reasons.
   Never invent results or infer full correctness from limited coverage.
+
+## Prepare independent review
+
+For a milestone, compare actual progress and evidence against each approved
+requirement, invariant and acceptance criterion. Highlight unmet criteria,
+limitations, missing checks and open IDs. Stop affected work for missing approval
+or design drift and request a maintainer decision. For an interrupted task without
+a review candidate, leave a restart point without creating a review round.
+
+When preparing first review, initialize a missing sibling `REVIEW.md` using
+`docs/milestones/README.md`. After substantive edits, record the exact candidate
+as specified in `docs/AGENT_WORKFLOW.md`. On subsequent
+handoffs append only meaningful changes to implementation entries. Reference
+unchanged evidence. Flag stale review in the handoff and preserve all findings,
+responses, reviewer checks and dispositions. Never assign a round or verdict.
+Do not refresh timestamps or create another handoff for unchanged work.
 
 ## Leave a restart point
 
@@ -50,5 +69,6 @@ and whitespace.
 
 Show the changes and give a self-contained report with the branch,
 revision, pending files, results, limits, open decisions and first command or action
-for the next session. Require explicit maintainer authorization before committing,
-pushing or merging.
+for the next session. Identify whether to resume implementation, seek a maintainer
+decision, run `$romp-review` independently or proceed to submission checks.
+Do not commit, push, create or edit a PR, or merge.
